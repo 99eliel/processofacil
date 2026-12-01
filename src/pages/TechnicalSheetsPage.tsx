@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -47,6 +47,10 @@ import TechnicalOperationsEditor from '../components/TechnicalOperationsEditor'
 import BomMaterialPicker from '../components/BomMaterialPicker'
 import QuickMaterialModal from '../components/QuickMaterialModal'
 import TechnicalSheetPrintDocument from '../components/TechnicalSheetPrintDocument'
+import AnnotatedPhoto from '../components/AnnotatedPhoto'
+import TechnicalExtrasEditor, {ModelFields} from '../components/TechnicalExtrasEditor'
+import {parseTechnicalImport,importTechnicalDraft} from '../firebase/technicalImportRepository'
+import '../technical-industrial.css'
 import type { BomLine, Material, MaterialSupplier, Product, ProductMeasurementTemplate, TechnicalRevision, TechnicalSheetSummary } from '../domain/types'
 
 
@@ -75,10 +79,14 @@ function imageTypeLabel(tipo: TechnicalRevision['imagens'][number]['tipo']) {
 export default function TechnicalSheetsPage({
   notify,
   initialProductCode = '',
+  initialRevisionNumber = 0,
+  initialCompany = '',
   onFocusConsumed,
 }: {
   notify: (message: string) => void
   initialProductCode?: string
+  initialRevisionNumber?: number
+  initialCompany?: string
   onFocusConsumed?: () => void
 }) {
   const auth = useSystem()
@@ -171,8 +179,15 @@ export default function TechnicalSheetsPage({
     }
   }, [history.map((item) => item.numero).join(',')])
 
+  const exactFocus = useRef('')
+  useEffect(()=>{
+    if(!initialProductCode||!initialRevisionNumber||!empresaId)return
+    const key=JSON.stringify([empresaId,initialProductCode,initialRevisionNumber,initialCompany]);if(exactFocus.current===key)return;exactFocus.current=key
+    if(initialCompany&&initialCompany!==empresaId){setLocalError('Este QR Code pertence a outra empresa. Selecione a empresa correta.');return}
+    let live=true;setBusy(true);setLocalError('');getTechnicalRevision(empresaId,initialProductCode,initialRevisionNumber).then(r=>{if(!live)return;if(!r)throw new Error('Revisão indicada pelo QR Code não encontrada.');setSelectedProductCode(initialProductCode);setEditor(r)}).catch(e=>{if(live)setLocalError(e.message??String(e))}).finally(()=>{if(live)setBusy(false)});return()=>{live=false;exactFocus.current=''}
+  },[empresaId,initialProductCode,initialRevisionNumber,initialCompany])
   useEffect(() => {
-    if (!initialProductCode || !empresaId || !user || editor) return
+    if (initialRevisionNumber || !initialProductCode || !empresaId || !user || editor) return
     const product = products.find((item) => item.codigo === initialProductCode && !item.excluido)
     if (!product) return
 
@@ -258,6 +273,12 @@ export default function TechnicalSheetsPage({
     }
   }
 
+  const importFile = async (file:File) => {
+    if(!empresaId||!user||busy)return
+    if(!auth.activeMembership.perfis.some(role=>['admin','engenharia'].includes(role))){setLocalError('Sem permissão para importar fichas.');return}
+    setBusy(true);setLocalError('')
+    try{const p=parseTechnicalImport(await file.text());if(!window.confirm('Importar '+p.revision.produtoCodigo+' como nova ficha em rascunho? Nenhum registro existente será substituído.'))return;const r=await importTechnicalDraft(empresaId,user.uid,p);setSelectedProductCode(r.produtoCodigo);setEditor(r);notify('Ficha Técnica importada. Confira os dados antes de aprovar.')}catch(e){setLocalError(e instanceof Error?e.message:String(e))}finally{setBusy(false)}
+  }
   const openOrCreate = async (product: Product) => {
     if (!empresaId || !user) return
     setBusy(true)
@@ -853,6 +874,7 @@ export default function TechnicalSheetsPage({
             <label><span>Família / linha</span><input disabled={!editable} value={editor.familia} onChange={(e) => setEditor({ ...editor, familia: e.target.value })} /></label>
             <label><span>Modelo</span><input disabled={!editable} value={editor.modelo} onChange={(e) => setEditor({ ...editor, modelo: e.target.value })} /></label>
             <label className="wide"><span>Responsável técnico</span><input disabled={!editable} value={editor.responsavelTecnico} onChange={(e) => setEditor({ ...editor, responsavelTecnico: e.target.value })} /></label>
+            <ModelFields revision={editor} editable={editable} change={p=>setEditor({...editor,...p})}/>
           </div>
         </div>
 
@@ -955,6 +977,7 @@ export default function TechnicalSheetsPage({
         </div>
       </section>
 
+      <TechnicalExtrasEditor revision={editor} editable={editable} change={p=>setEditor({...editor,...p})}/>
       <section className="panel ft-images-panel">
         <div className="panel-head">
           <div><span className="section-kicker">Referência visual</span><h3>Imagens da revisão</h3></div>
@@ -1005,7 +1028,7 @@ export default function TechnicalSheetsPage({
           <div className="ft-image-grid">
             {editor.imagens.map((image, index) => (
               <figure className="ft-image-card" key={image.path || image.url}>
-                <img src={image.url} alt={image.legenda || `Imagem ${index + 1}`} />
+                <AnnotatedPhoto image={image} onChange={editable?a=>setEditor({...editor,imagens:editor.imagens.map((item,i)=>i===index?{...item,anotacoes:a}:item)}):undefined}/>
                 <figcaption>
                   {editable ? (
                     <div className="ft-image-caption-editor">
@@ -1295,6 +1318,7 @@ export default function TechnicalSheetsPage({
         <button className="secondary-button ft-new-product-button" type="button" onClick={openQuickProduct}>
           <PackagePlus size={17} /> Cadastrar novo produto
         </button>
+        {auth.activeMembership.perfis.some(r=>['admin','engenharia'].includes(r))&&<label className="secondary-button ft-import-button">Importar ficha (.json)<input type="file" accept=".json,application/json" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.currentTarget.value='';if(f)void importFile(f)}}/></label>}
       </div>
     </section>
 

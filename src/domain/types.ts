@@ -212,7 +212,7 @@ export type TechnicalOperation = {
   regulagem: string
   ferramenta: string
   tempoPadraoMin: number | null
-  dificuldade: 'facil' | 'medio' | 'dificil'
+  dificuldade: '' | 'facil' | 'medio' | 'dificil'
   pontosCriticos: string[]
   instrucoes: string[]
   midias: TechnicalMedia[]
@@ -269,7 +269,10 @@ export type TechnicalProductImageType =
   | 'peca_perfeita'
   | 'outro'
 
+export type PhotoAnnotation = { id:string; x:number; y:number; text:string }
+export type DevelopmentEntry = { id:string; data:string; etapa:string; responsavel:string; registro:string }
 export type TechnicalProductImage = {
+  anotacoes?: PhotoAnnotation[]
   url: string
   path?: string
   legenda: string
@@ -285,6 +288,15 @@ export type TechnicalProductDna = {
 }
 
 export type TechnicalRevision = {
+  modelagemCodigo?: string
+  modelista?: string
+  dataCriacaoDocumento?: string
+  dataPilotagem?: string
+  statusOrigem?: string
+  tamanhoBase?: string
+  historicoDesenvolvimento?: DevelopmentEntry[]
+  corteIndustrial?: TechnicalCuttingProcess
+  criadoEm?: unknown
   id: string
   numero: number
   status: 'rascunho' | 'em_validacao' | 'padrao' | 'obsoleta'

@@ -1,3 +1,7 @@
+import {useState} from 'react'
+import IndustrialSheet from './IndustrialSheet'
+import AnnotatedPhoto from './AnnotatedPhoto'
+import companyLogo from '../company-logo.svg'
 import { createPortal } from 'react-dom'
 import { CheckCircle2, FileText, Printer, X } from 'lucide-react'
 import type {
@@ -90,6 +94,7 @@ function MaterialDetails({ line }: { line: BomLine }) {
 export default function TechnicalSheetPrintDocument({
   revision, company, onClose,
 }: Props) {
+  const [industrial,setIndustrial]=useState(true)
   const images = [...(revision.imagens ?? [])].sort((a, b) => a.ordem - b.ordem)
   const photos = ([
     { label: 'Frente', image: findImage(images, 'frente', 0) },
@@ -162,9 +167,9 @@ export default function TechnicalSheetPrintDocument({
       <div className="pf-pdf-toolbar">
         <div>
           <strong>Pré-visualização · Ficha Técnica</strong>
-          <small>Texto maior, tabelas organizadas e páginas A4 automáticas.</small>
+          <small>Modelo industrial do cliente ou modelo completo · A4 automático.</small>
         </div>
-        <div className="pf-pdf-toolbar-actions">
+        <div className="pf-pdf-toolbar-actions"><button type="button" onClick={()=>setIndustrial(v=>!v)}>{industrial?'Usar modelo completo':'Usar modelo industrial'}</button>
           <button type="button" onClick={onClose}><X size={17}/> Fechar</button>
           <button type="button" className="pf-pdf-print-button" onClick={handlePrint}>
             <Printer size={17}/> Imprimir / Salvar PDF
@@ -172,11 +177,11 @@ export default function TechnicalSheetPrintDocument({
         </div>
       </div>
 
-      <main className="pf-pdf-paper">
+      {industrial?<IndustrialSheet revision={revision} company={company}/>:<main className="pf-pdf-paper">
         <header className="pf-pdf-header">
           <div className="pf-pdf-logo">{company?.logoUrl
             ? <img src={company.logoUrl} alt="Logo da empresa"/>
-            : <span>PF</span>}</div>
+            : <img src={companyLogo} alt="Logo da empresa"/>}</div>
           <div className="pf-pdf-brand">
             <span>ENGENHARIA DE PRODUTO</span>
             <h1>Ficha Técnica</h1>
@@ -204,7 +209,7 @@ export default function TechnicalSheetPrintDocument({
           <div className={'pf-pdf-hero ' + (photos.length ? '' : 'pf-pdf-no-photos')}>
             {photos.length > 0 && <div className="pf-pdf-photo-grid">
               {photos.map(({label, image}) => <figure key={label}>
-                <img src={image!.url} alt={label}/>
+                <AnnotatedPhoto image={image!}/>
                 <figcaption>{label}</figcaption>
               </figure>)}
             </div>}
@@ -354,7 +359,7 @@ export default function TechnicalSheetPrintDocument({
           <span>Processo Fácil · Ficha Técnica · {revision.produtoCodigo}</span>
           <strong>{revision.responsavelTecnico || company?.nomeFantasia || 'Documento técnico'}</strong>
         </footer>
-      </main>
+      </main>}
     </div>,
     document.body,
   )

@@ -52,7 +52,7 @@ export function popFromOperation(author: string, sheet: TechnicalRevision, opera
     code: [sheet.produtoCodigo,operation.codigo||String(operation.ordem)].join('-'),
     name: operation.nome, objective: operation.descricao, machine: operation.maquina, tools:operation.ferramenta,
     time: operation.tempoPadraoMin == null ? '' : String(operation.tempoPadraoMin)+' min',
-    skill: ({facil:'Fácil',medio:'Médio',dificil:'Difícil'} as const)[operation.dificuldade]||'',
+    skill: ({'':'',facil:'Fácil',medio:'Médio',dificil:'Difícil'} as const)[operation.dificuldade]||'',
     settings: operation.regulagem, critical:(operation.pontosCriticos??[]).join('\n'),
     steps:(operation.instrucoes??[]).filter(x=>x.trim()).map(text=>({id:crypto.randomUUID(),title:'',text,image:''})),
   }

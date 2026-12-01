@@ -33,6 +33,10 @@ export default function App() {
   const [sheetVisited, setSheetVisited] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
+  const sheetQuery = new URLSearchParams(location.pathname==='/ficha'?location.search:'')
+  const sheetCode = sheetQuery.get('produto')??''
+  const sheetRev = Number(sheetQuery.get('rev')??0)
+  const sheetCompany = sheetQuery.get('empresa')??''
   const focusId = location.pathname.startsWith('/pop/') ? location.pathname.slice(5) : ''
   useEffect(() => { if (location.pathname === '/pop' || location.pathname.startsWith('/pop/')) setPage('pop'); else if (location.pathname === '/carga') setPage('carga'); else if (location.pathname === '/ficha') { setSheetVisited(true); setPage('ficha') } else setPage('home') }, [location.pathname])
   const openCapacity = () => { setPage('carga'); navigate('/carga'); window.scrollTo(0, 0) }
@@ -103,7 +107,7 @@ export default function App() {
             <div><span className="pf-ft-only-stage">MÓDULO 01</span><h1>Ficha Técnica</h1>
               <p>Cadastre e organize produtos, materiais, medidas, operações e revisões em um só lugar.</p></div>
           </div>
-          <TechnicalSheetsPage notify={notify}/>
+          <TechnicalSheetsPage key={JSON.stringify([system.activeCompany?.id,sheetCode,sheetRev,sheetCompany])} notify={notify} initialProductCode={sheetCode} initialRevisionNumber={Number.isInteger(sheetRev)&&sheetRev>0?sheetRev:0} initialCompany={sheetCompany}/>
         </div>}
         {page === 'carga' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><LoadStudyPage key={system.activeCompany?.id||'none'} notify={notify}/></>}
         {page === 'pop' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><PopPage key={focusId || 'library'} notify={notify} focusId={focusId} onLinked={()=>setSheetVisited(false)}/></>}
