@@ -2,7 +2,7 @@
 import type {TechnicalRevision,TechnicalOperation} from './types'
 export function consolidateMachines(ops:TechnicalOperation[]){
  const map=new Map<string,{machine:string;tools:string[];count:number;minutes:number;missing:number}>()
- for(const op of ops){const name=op.maquina?.trim();if(!name||/^manual$/i.test(name))continue;const key=name.toLocaleLowerCase('pt-BR');const r=map.get(key)??{machine:name,tools:[],count:0,minutes:0,missing:0};r.count++;if(op.ferramenta?.trim()&&!r.tools.includes(op.ferramenta.trim()))r.tools.push(op.ferramenta.trim());if(op.tempoPadraoMin==null||!Number.isFinite(op.tempoPadraoMin)||op.tempoPadraoMin<=0)r.missing++;else r.minutes+=op.tempoPadraoMin;map.set(key,r)}
+ for(const op of ops){const name=op.maquina?.trim();if(!name||/^manual$/i.test(name))continue;const key=name.toLocaleLowerCase('pt-BR');const r=map.get(key)??{machine:name,tools:[],count:0,minutes:0,missing:0};r.count++;const tool=[op.ferramenta?.trim(),op.aparelhoCodigo?.trim()?`Cód. ${op.aparelhoCodigo.trim()}`:''].filter(Boolean).join(' — ');if(tool&&!r.tools.includes(tool))r.tools.push(tool);if(op.tempoPadraoMin==null||!Number.isFinite(op.tempoPadraoMin)||op.tempoPadraoMin<=0)r.missing++;else r.minutes+=op.tempoPadraoMin;map.set(key,r)}
  return [...map.values()]
 }
 export function technicalTotal(r:TechnicalRevision){

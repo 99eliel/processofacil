@@ -255,3 +255,6 @@
     color:#637e90;
   }
 }
+
+.pf-pdf-overlay .pf-pdf-operations{min-width:0!important;max-width:100%;table-layout:fixed}
+.pf-pdf-overlay .pf-pdf-operations :is(th,td){min-width:0;white-space:normal;overflow-wrap:anywhere}

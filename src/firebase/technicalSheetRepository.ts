@@ -47,7 +47,7 @@ function normalizeRevision(id: string, data: Record<string, unknown>): Technical
     tamanhos: Array.isArray(raw.tamanhos) ? raw.tamanhos : [],
     medidas: Array.isArray(raw.medidas) ? raw.medidas : [],
     checklist: Array.isArray(raw.checklist) ? raw.checklist : [],
-    operacoes: Array.isArray(raw.operacoes) ? raw.operacoes : [],
+    operacoes: Array.isArray(raw.operacoes) ? raw.operacoes.map(o=>({...o,aparelhoCodigo:o.aparelhoCodigo??''})) : [],
     imagens: Array.isArray(raw.imagens) ? raw.imagens : [],
   }
 }
@@ -829,8 +829,8 @@ export function compareTechnicalRevisions(
     }
   }
 
-  const beforeOperations = previous.operacoes.map((item) => `${item.nome}|${item.maquina}|${item.regulagem}|${item.tempoPadraoMin ?? ''}`).join(';;')
-  const afterOperations = current.operacoes.map((item) => `${item.nome}|${item.maquina}|${item.regulagem}|${item.tempoPadraoMin ?? ''}`).join(';;')
+  const beforeOperations = previous.operacoes.map((item) => `${item.nome}|${item.maquina}|${item.ferramenta}|${item.aparelhoCodigo??''}|${item.regulagem}|${item.tempoPadraoMin ?? ''}`).join(';;')
+  const afterOperations = current.operacoes.map((item) => `${item.nome}|${item.maquina}|${item.ferramenta}|${item.aparelhoCodigo??''}|${item.regulagem}|${item.tempoPadraoMin ?? ''}`).join(';;')
   if (beforeOperations !== afterOperations) {
     differences.push({
       categoria: 'operacoes',

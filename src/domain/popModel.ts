@@ -50,7 +50,7 @@ export function popFromOperation(author: string, sheet: TechnicalRevision, opera
     ...emptyPop(author),
     origin: {productCode:sheet.produtoCodigo, productName:sheet.produtoDescricao, sheetRevision:sheet.numero, operationId:operation.id, operationCode:operation.codigo, operationName:operation.nome, previousPopId:operation.pop?.id??null},
     code: [sheet.produtoCodigo,operation.codigo||String(operation.ordem)].join('-'),
-    name: operation.nome, objective: operation.descricao, machine: operation.maquina, tools:operation.ferramenta,
+    name: operation.nome, objective: operation.descricao, machine: operation.maquina, tools:[operation.ferramenta,operation.aparelhoCodigo?.trim()?`Cód. ${operation.aparelhoCodigo.trim()}`:''].filter(Boolean).join(' — '),
     time: operation.tempoPadraoMin == null ? '' : String(operation.tempoPadraoMin)+' min',
     skill: ({'':'',facil:'Fácil',medio:'Médio',dificil:'Difícil'} as const)[operation.dificuldade]||'',
     settings: operation.regulagem, critical:(operation.pontosCriticos??[]).join('\n'),

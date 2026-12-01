@@ -211,6 +211,7 @@ export type TechnicalOperation = {
   equipeNome?: string
   regulagem: string
   ferramenta: string
+  aparelhoCodigo?: string
   tempoPadraoMin: number | null
   dificuldade: '' | 'facil' | 'medio' | 'dificil'
   pontosCriticos: string[]

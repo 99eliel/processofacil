@@ -11,3 +11,8 @@ test('MPU 18: máquina reta 8,45, interlock 3,56 e total 14,05 incluindo manual'
  assert.ok(Math.abs(technicalTotal({operacoes:ops,dnaProduto:{tempoPadraoMin:null}})-14.05)<1e-9)
  assert.equal(technicalTotal({operacoes:[{tempoPadraoMin:null}],dnaProduto:{tempoPadraoMin:14.05}}),null)
 })
+
+test('consolida acessórios com códigos distintos e mantém operações antigas',()=>{
+ const ops=[{maquina:'Reta',ferramenta:'Aparelho',aparelhoCodigo:'RB-2V 15',tempoPadraoMin:1},{maquina:'Reta',ferramenta:'Aparelho',aparelhoCodigo:'RB-2V 15',tempoPadraoMin:1},{maquina:'Reta',ferramenta:'Aparelho',aparelhoCodigo:'AB-03',tempoPadraoMin:1},{maquina:'Reta',ferramenta:'Calcador',tempoPadraoMin:1}];
+ assert.deepEqual(consolidateMachines(ops)[0].tools,['Aparelho — Cód. RB-2V 15','Aparelho — Cód. AB-03','Calcador'])
+})

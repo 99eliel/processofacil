@@ -285,22 +285,23 @@ export default function TechnicalSheetPrintDocument({
 
         {orderedOperations.length > 0 && <Section title="Operações de produção" kind="pf-pdf-wide">
           <table className="pf-pdf-table pf-pdf-operations">
-            <colgroup><col style={{width:'6%'}}/><col style={{width:'26%'}}/>
-              <col style={{width:'20%'}}/><col style={{width:'18%'}}/>
-              <col style={{width:'21%'}}/><col style={{width:'9%'}}/></colgroup>
+            <colgroup><col style={{width:'6%'}}/><col style={{width:'27%'}}/>
+              <col style={{width:'14%'}}/><col style={{width:'15%'}}/><col style={{width:'13%'}}/>
+              <col style={{width:'14%'}}/><col style={{width:'11%'}}/></colgroup>
             <thead><tr><th>Nº</th><th>Operação</th><th>Máquina</th>
-              <th>Acessório</th><th>Regulagem</th><th>Tempo</th></tr></thead>
+              <th>Acessório</th><th>Código do aparelho</th><th>Regulagem</th><th>Tempo</th></tr></thead>
             <tbody>{orderedOperations.map((operation) => <tr key={operation.id}>
               <td>{operation.codigo || operation.ordem * 10}</td>
               <td><strong>{operation.nome}</strong></td>
               <td>{operation.maquina || '—'}</td>
               <td>{operation.ferramenta || '—'}</td>
+              <td>{operation.aparelhoCodigo || '—'}</td>
               <td>{operation.regulagem || '—'}</td>
               <td>{operation.tempoPadraoMin === null ? '—' :
                 numberBR(operation.tempoPadraoMin) + ' min'}</td>
             </tr>)}</tbody>
             {totalTime !== null && <tfoot><tr>
-              <td colSpan={5}>Tempo padrão total da peça</td>
+              <td colSpan={6}>Tempo padrão total da peça</td>
               <td>{numberBR(totalTime)} min</td>
             </tr></tfoot>}
           </table>

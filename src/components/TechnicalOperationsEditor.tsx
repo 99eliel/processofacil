@@ -38,6 +38,7 @@ function emptyOperation(order: number): TechnicalOperation {
     equipeNome: '',
     regulagem: '',
     ferramenta: '',
+    aparelhoCodigo: '',
     tempoPadraoMin: null,
     dificuldade: 'medio',
     pontosCriticos: [],
@@ -248,6 +249,7 @@ export default function TechnicalOperationsEditor({
                 <label><span>Código / nº</span><input value={operation.codigo} disabled={!editable} onChange={(event) => update(operation.id, { codigo: event.target.value })} placeholder="Ex.: 30" /></label>
                 <label><span>Máquina</span><input value={operation.maquina} disabled={!editable} onChange={(event) => update(operation.id, { maquina: event.target.value })} placeholder="Ex.: Overlock 5 fios" /></label>
                 <label><span>Ferramenta / acessório</span><input value={operation.ferramenta} disabled={!editable} onChange={(event) => update(operation.id, { ferramenta: event.target.value })} placeholder="Ex.: Aparelho de viés" /></label>
+                <label><span>Código do aparelho</span><input value={operation.aparelhoCodigo ?? ''} disabled={!editable} onChange={(event) => update(operation.id, { aparelhoCodigo: event.target.value })} placeholder="Ex.: RB-2V 15" /></label>
                 <label><span>Tempo padrão (min)</span><input type="number" min="0" step="0.01" value={operation.tempoPadraoMin ?? ''} disabled={!editable} onChange={(event) => update(operation.id, { tempoPadraoMin: event.target.value === '' ? null : Number(event.target.value) })} /></label>
                 <label><span>Dificuldade</span><select value={operation.dificuldade} disabled={!editable} onChange={(event) => update(operation.id, { dificuldade: event.target.value as TechnicalOperation['dificuldade'] })}><option value="">Não informado</option><option value="facil">Fácil</option><option value="medio">Médio</option><option value="dificil">Difícil</option></select></label>
                 <label className="span-2"><span>Regulagem</span><input value={operation.regulagem} disabled={!editable} onChange={(event) => update(operation.id, { regulagem: event.target.value })} placeholder="Ponto, tensão, margem, velocidade ou outra regulagem importante" /></label>

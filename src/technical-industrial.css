@@ -78,3 +78,9 @@
  .fti-paper .fti-photo-stack{break-inside:auto}
 }
 @page fti-industrial{size:A4 portrait;margin:9mm 9mm;@top-left{content:none}@top-center{content:none}@top-right{content:none}@bottom-left{content:none}@bottom-right{content:"Página " counter(page) " de " counter(pages);font:8pt Arial;color:#637e90}}
+
+/* A grade de sete colunas usa colgroup; as regras anteriores de cinco colunas não se aplicam. */
+.fti-paper .fti-operations-device thead th{width:auto; text-align:left}
+.fti-paper .fti-operations-device :is(td,th):nth-child(4){text-align:left}
+.fti-paper .fti-operations-device :is(td,th):nth-child(6){text-align:center}
+.pf-pdf-overlay .fti-paper .fti-operations-device :is(th,td){overflow-wrap:anywhere;white-space:normal;padding:1.5mm 1.1mm}
