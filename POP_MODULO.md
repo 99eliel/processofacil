@@ -17,3 +17,6 @@ Na biblioteca, clique em Carregar exemplos fictícios para importar seis POPs in
 
 ## Cronoanálise
 Cronômetro acima do vídeo na consulta e na aba Vídeos do editor. Iniciar, pausar, nomear e salvar marcador; retomar mede a próxima etapa. Cada registro guarda duração da etapa, acumulado, revisão, sessão, autor e data em `empresas/{empresaId}/popTimeMarkers`. O POP precisa estar salvo antes do primeiro marcador. O contador é manual e independente do player; continua enquanto estiver iniciado, inclusive ao trocar de aba do POP. Zerar não apaga marcadores. A medição não modifica o tempo padrão nem o documento publicado. O cronômetro não sai na impressão. Regras privadas precisam ser publicadas separadamente no Firebase.
+
+## Impressão em folha única
+A impressão do POP usa um documento separado em A4 paisagem (padrão) ou A3 paisagem, com três colunas, fotos, QR Code, dados técnicos, segurança, aprovações e histórico. O conteúdo é medido e reduzido proporcionalmente para caber em uma folha, sem apagar campos. Se houver muito conteúdo, um aviso recomenda A3 ou conferência de legibilidade. Vídeo e cronômetro continuam na consulta digital, não na folha. O modo resumido mantém apenas a revisão atual no histórico.

@@ -39,3 +39,47 @@
 .pop-stopwatch .pop-timer-error{color:#ffb7b7!important;font-size:12px;margin:0}
 .pop-stopwatch .pop-timer-notice{color:#76e0d7!important;font-size:12px;margin:0}
 @media print{.pop-stopwatch{display:none!important}}
+
+/* Documento físico independente: uma folha horizontal, sem vídeo ou cronômetro. */
+.pop-single-frame{position:fixed;left:-20000px;top:0;width:279mm;height:192mm;visibility:hidden;pointer-events:none;box-sizing:border-box;background:#fff;--pop-fit:1}
+.pop-single-frame.pop-single-a3{width:402mm;height:279mm}
+.pop-single-sheet{box-sizing:border-box;position:absolute;top:0;left:50%;width:100%;transform:translateX(-50%) scale(var(--pop-fit));transform-origin:top center;padding:0;color:#172b41;background:#fff;font:9pt/1.24 Arial,Helvetica,sans-serif;overflow-wrap:anywhere}
+.pop-single-sheet *{box-sizing:border-box}
+.pop-single-sheet h1,.pop-single-sheet h2,.pop-single-sheet h3,.pop-single-sheet p{margin:0}
+.pop-print-header{display:grid;grid-template-columns:13mm minmax(0,1fr) auto;align-items:center;gap:3mm;background:#082b4e;color:#fff;border-radius:1.5mm;padding:2mm 3mm}
+.pop-print-header img{width:12mm;height:12mm;object-fit:contain}
+.pop-print-header b{font-size:8pt;color:#fff}
+.pop-print-header h1{font-size:13pt;line-height:1.18;color:#fff}
+.pop-print-header small{font-size:7pt;color:#76e0d7}
+.pop-print-meta{display:grid;gap:1mm;text-align:right;font-size:8pt}
+.pop-print-identification{padding:2mm 0;display:grid;gap:1mm}
+.pop-print-identification h2{font-size:12pt;color:#082b4e}
+.pop-print-demo{font-weight:700;color:#92400e}
+.pop-print-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.28fr) minmax(0,1.15fr);gap:2mm;align-items:start}
+.pop-print-columns>div,.pop-print-bottom>section{min-width:0}
+.pop-print-block{margin:0 0 1.6mm;border:.2mm solid #cbd7e2;border-radius:1mm;background:white}
+.pop-print-block h3{font:700 8pt/1.2 Arial,Helvetica,sans-serif;text-transform:uppercase;background:#082b4e;color:white;padding:1mm 1.5mm;border-radius:.7mm .7mm 0 0}
+.pop-print-block>div{padding:1.4mm}
+.pop-print-block p{white-space:pre-wrap;font-size:9pt;line-height:1.24}
+.pop-print-block p+p{margin-top:.8mm}
+.pop-print-step{display:flex;align-items:flex-start;gap:1.5mm;border-bottom:.15mm solid #dbe5eb;padding:1.2mm 0}
+.pop-print-step:first-child{padding-top:0}
+.pop-print-step:last-child{border-bottom:0;padding-bottom:0}
+.pop-print-step img{display:block;width:31%;height:19mm;object-fit:contain}
+.pop-print-step>div{flex:1;min-width:0}
+.pop-print-step b{font-size:9pt}
+.pop-print-stitch{display:block;max-width:100%;height:18mm;object-fit:contain;margin:1mm auto 0}
+.pop-print-qr{display:flex;gap:2mm;align-items:center;font-size:8pt}
+.pop-print-qr svg{width:23mm;height:23mm;flex:none}
+.pop-print-bottom{display:grid;grid-template-columns:1fr 1.4fr;gap:2mm}
+.pop-print-approvals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2mm;font-size:8pt}
+.pop-print-approvals b{display:block;margin-top:1mm}
+.pop-single-sheet footer{display:flex;justify-content:space-between;border-top:.2mm solid #cbd7e2;padding-top:1mm;font-size:8pt}
+.pop-print-warning{max-width:1250px;margin:0 auto 10px;padding:9px 12px;background:#49381f;color:#ffe0a1;border-radius:8px;font-size:12px}
+@media print{
+ html:has(.pop-single-frame),body:has(.pop-single-frame){width:auto!important;height:auto!important;min-height:0!important;min-width:0!important;margin:0!important;padding:0!important;overflow:visible!important;background:#fff!important}
+ body:has(.pop-single-frame)>.pop-document-overlay{position:static!important;inset:auto!important;display:block!important;height:auto!important;min-height:0!important;margin:0!important;padding:0!important;overflow:visible!important;background:white!important}
+ .pop-document-overlay>.pop-document-paper,.pop-document-overlay>.pop-document-toolbar,.pop-document-overlay>.pop-print-warning{display:none!important}
+ .pop-single-frame{page:pop-single;position:relative!important;left:auto!important;top:auto!important;display:block!important;visibility:visible!important;margin:0 auto!important;overflow:hidden!important;break-inside:avoid;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ .pop-single-sheet,.pop-single-sheet *{print-color-adjust:exact!important;-webkit-print-color-adjust:exact!important}
+}

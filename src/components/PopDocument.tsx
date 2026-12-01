@@ -1,6 +1,7 @@
 
 import { useState } from 'react'
 import PopStopwatch from './PopStopwatch'
+import PopPrintSheet from './PopPrintSheet'
 import { createPortal } from 'react-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import { youtubeId, type PopRecord } from '../domain/popModel'
@@ -12,13 +13,26 @@ export default function PopDocument({record,history,onClose}:{record:PopRecord;h
   const [paper,setPaper]=useState('a4')
   const [compact,setCompact]=useState(false)
   const [video,setVideo]=useState(0)
+  const [printScale,setPrintScale]=useState(1)
+  const [printing,setPrinting]=useState(false)
+  const printSingle=async()=>{
+    setPrinting(true)
+    try {
+      const images=Array.from(document.querySelectorAll<HTMLImageElement>('.pop-single-sheet img'))
+      await Promise.race([Promise.allSettled(images.map(img=>img.decode())),new Promise<void>(resolve=>window.setTimeout(resolve,5000))])
+      if(images.some(img=>!img.complete||img.naturalWidth===0)&&!window.confirm('Algumas imagens não carregaram. Imprimir mesmo assim?'))return
+      window.print()
+    } finally {setPrinting(false)}
+  }
   const valid=record.videos.filter(v=>youtubeId(v.url))
   const selected=valid[video]??valid[0]
   const id=selected?youtubeId(selected.url):null
   const date=(v:string)=>v?new Date(v).toLocaleDateString('pt-BR'):'—'
   return createPortal(<div className={'pop-document-overlay '+(compact?'pop-compact':'')}>
-    <div className="pop-document-toolbar"><strong>Visualização e impressão do POP</strong><div><label>Formato <select value={paper} onChange={e=>setPaper(e.target.value)}><option value="a4">A4</option><option value="a3">A3</option></select></label><label><input type="checkbox" checked={compact} onChange={e=>setCompact(e.target.checked)}/> Resumido</label><button onClick={()=>window.print()}>Imprimir / PDF</button><button onClick={onClose}>Fechar</button></div></div>
-    <style>{'@page { size: '+(paper==='a3'?'A3 landscape':'A4 portrait')+'; margin: 10mm; }'}</style>
+    <div className="pop-document-toolbar"><strong>Visualização e impressão do POP</strong><div><label>Formato <select value={paper} onChange={e=>setPaper(e.target.value)}><option value="a4">A4 paisagem · 1 folha</option><option value="a3">A3 paisagem · 1 folha</option></select></label><label><input type="checkbox" checked={compact} onChange={e=>setCompact(e.target.checked)}/> Resumido</label><button disabled={printing} onClick={()=>void printSingle()}>{printing?'Preparando...':'Imprimir / PDF (1 página)'}</button><button onClick={onClose}>Fechar</button></div></div>
+    <style>{'@page pop-single { size: '+(paper==='a3'?'A3 landscape':'A4 landscape')+'; margin: 8mm; }'}</style>
+    {printScale<0.8&&<p className="pop-print-warning">O conteúdo será reduzido para caber em uma folha. {paper==='a4'?'Use A3 para melhorar a legibilidade.':'Confira a legibilidade na prévia antes de entregar aos colaboradores.'}</p>}
+    <PopPrintSheet record={record} history={history} compact={compact} paper={paper} url={popUrl(record.id)} onScale={setPrintScale}/>
     <article className={'pop-document-paper '+(paper==='a3'?'pop-paper-wide':'')}>
       <header><div><b>PROCESSO FÁCIL</b><h1>POP — Procedimento Operacional Padrão</h1><small>PADRONIZAÇÃO · QUALIDADE · PRODUTIVIDADE</small></div><div><strong>{record.code}</strong><span>REV {record.version} · {record.status==='published'?'PUBLICADO':'RASCUNHO'}</span><span>{date(record.publishedAt||record.updatedAt)}</span></div></header>
       <div className="pop-doc-title">{isDemoPop(record)&&<p><strong>DEMONSTRAÇÃO — dados fictícios, não utilizar como instrução de produção.</strong></p>}<h2>{record.name}</h2>{record.origin&&<p>Produto de origem: {record.origin.productCode} — {record.origin.productName} · Ficha Técnica REV {record.origin.sheetRevision} · Operação {record.origin.operationCode} — {record.origin.operationName}</p>}<p>Máquina: {record.machine||'—'} · Tempo padrão: {record.time||'—'} · Habilidade: {record.skill||'—'}</p></div>
