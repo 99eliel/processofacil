@@ -9,6 +9,7 @@ import {emptyStudy,studyTimes,operationTime,calculateCapacity,type CapacityPlan,
 import type {TechnicalRevision,TechnicalSheetSummary,Product,TechnicalOperation} from '../domain/types'
 import type {PopTimeMarker} from '../domain/popTimer'
 import '../capacity-study.css'
+import CapacityTraining from '../components/CapacityTraining'
 const fmt=(n:number|null,d=2)=>n===null||!Number.isFinite(n)?'—':n.toLocaleString('pt-BR',{maximumFractionDigits:d})
 const num=(s:string)=>Number(s.replace(',','.'))
 const blank=(code:string,revision:number):CapacityPlan=>({id:encodeURIComponent(code)+'-'+revision,productCode:code,revision,target:340,minutes:510,efficiency:85,days:21,people:null,machines:{},studies:{},updatedAt:'',author:''})
@@ -34,6 +35,7 @@ function StudyEditor({op,study,change,company,editable,minutes}:{op:TechnicalOpe
  </div>
 }
 export default function LoadStudyPage({notify}:{notify:(s:string)=>void}){
+ const [training,setTraining]=useState(false)
  const system=useSystem(),company=system.activeCompany?.id,editable=system.activeMembership.perfis.some(r=>['admin','engenharia','pcp'].includes(r))
  const products=useTenantCollection<Product>(company,'produtos','descricao'),summaries=useTenantCollection<TechnicalSheetSummary>(company,'fichas','produtoDescricao')
  const [product,setProduct]=useState(''),[rev,setRev]=useState(''),[sheet,setSheet]=useState<TechnicalRevision|null>(null),[plan,setPlan]=useState<CapacityPlan|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[dirty,setDirty]=useState(false),[tab,setTab]=useState<'tempos'|'maquinas'|'pessoas'>('tempos'),[expanded,setExpanded]=useState('')
@@ -47,7 +49,9 @@ export default function LoadStudyPage({notify}:{notify:(s:string)=>void}){
  const save=async()=>{if(!company||!plan||!editable)return;setBusy(true);setError('');try{setPlan(await saveCapacityPlan(company,plan,system.user.displayName));setDirty(false);notify('Planejamento de capacidade salvo.')}catch(e){setError(e instanceof Error?e.message:String(e))}finally{setBusy(false)}}
  const ops=[...(sheet?.operacoes??[])].sort((a,b)=>a.ordem-b.ordem)
  const calc=plan?calculateCapacity(ops.map(o=>({id:o.id,name:o.nome,machine:o.maquina??'',manual:!!plan.studies[o.id]?.manual||/^manual$/i.test((o.maquina??'').trim()),standardMin:operationTime(plan.studies[o.id]??emptyStudy(),o.tempoPadraoMin)})),plan):null
+ if(training)return <CapacityTraining onClose={()=>setTraining(false)}/>
  return <div className="capacity-page"><div className="pf-ft-only-intro"><div><span className="pf-ft-only-stage">ENGENHARIA DE PRODUÇÃO</span><h1>Carga Máquina e Mão de Obra</h1><p>Estudo de tempos, sequência operacional e dimensionamento de recursos.</p></div></div>
+ <section className="panel capacity-training-entry"><div><h2>Primeira vez neste módulo?</h2><p>Aprenda passo a passo com um cenário de treinamento ou carregue os tempos da planilha. Nenhum dado real será alterado.</p></div><button className="primary-button" onClick={()=>setTraining(true)}>Abrir simulação guiada</button></section>
  <section className="panel"><div className="panel-head"><h2>Planejamento do produto</h2>{plan&&editable&&<button className="primary-button" disabled={busy||!dirty} onClick={()=>void save()}>{busy?'Salvando...':dirty?'Salvar planejamento':'Planejamento salvo'}</button>}</div><div className="capacity-fields"><label><span>Produto da Ficha Técnica</span><select value={product} disabled={busy} onChange={e=>{if(canLeave()){setRev('');setProduct(e.target.value)}}}><option value="">Selecione um produto</option>{products.items.filter(p=>!p.excluido&&p.status==='ativo'&&summaries.items.some(s=>s.produtoCodigo===p.codigo&&(s.revisaoVigente||s.revisaoRascunho))).map(p=><option value={p.codigo} key={p.id}>{p.codigo} — {p.descricao}</option>)}</select></label><label><span>Revisão</span><select value={rev} disabled={busy} onChange={e=>{if(canLeave())setRev(e.target.value)}}><option value="">Selecione</option>{revisions.map(n=><option key={n} value={n}>REV {n}{n===summary?.revisaoVigente?' · Vigente':' · Rascunho'}</option>)}</select></label></div>
  {(products.loading||summaries.loading||busy)&&<p>Carregando...</p>}{(error||products.error||summaries.error)&&<p role="alert" className="form-error">{error||products.error||summaries.error}</p>}
  {plan&&<><div className="capacity-fields"><Field label="Meta de peças/dia" value={plan.target} min={1} disabled={!editable||busy} onChange={v=>change({target:v??1})}/><Field label="Minutos disponíveis/dia" value={plan.minutes} min={1} max={1440} disabled={!editable||busy} onChange={v=>change({minutes:v??1})}/><Field label="Eficiência (%)" value={plan.efficiency} min={1} max={100} disabled={!editable||busy} onChange={v=>change({efficiency:v??1})}/><Field label="Dias úteis" value={plan.days} min={1} max={31} disabled={!editable||busy} onChange={v=>change({days:v??1})}/><Field label="Colaboradores disponíveis" value={plan.people} disabled={!editable||busy} onChange={v=>change({people:v===null?null:Math.floor(v)})}/></div><p className="helper-text">Planejamento independente da ordem de produção. Ajuste a meta e os recursos conforme a realidade da empresa.</p></>}
