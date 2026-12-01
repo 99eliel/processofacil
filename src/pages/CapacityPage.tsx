@@ -1,204 +1,63 @@
-import { useMemo, useState } from 'react'
-import { collection, doc, serverTimestamp, writeBatch } from 'firebase/firestore'
-import { AlertTriangle, Factory, Loader2, Plus, Save, Trash2, Users } from 'lucide-react'
-import { db } from '../firebase/config'
-import { useTenantCollection } from '../hooks/useTenantCollection'
-import { useSystem } from '../system/SystemProvider'
-import type { Product, ProductionOrderRecord } from '../domain/types'
-import type { OperationBalance } from '../domain/progressEngine'
-import { calculateCapacity, numberHours, type CapacityResource, type CapacitySettingsRecord } from '../domain/capacityEngine'
-import CapacityTimelinePanel from './CapacityTimelinePanel'
-import { startOfWeek, normalizeResourceName, type OperationSchedule, type LegacySchedule, type Collaborator, type ResourceUnavailability, type TimedOperation } from '../domain/planningEngine'
-import './CapacityPage.css'
 
-type Kind = 'maquinas' | 'maoObra'
-type Props = { kind: Kind; notify: (text: string) => void }
-const freshResource = (kind: Kind): CapacityResource => ({
-  id: crypto.randomUUID(),
-  nome: '',
-  quantidade: 1,
-  horasDia: 8,
-  diasSemana: 5,
-  eficiencia: 85,
-  ativo: true,
-  turnos: ['integral'],
-})
-const percentage = (a: number, b: number) => b > 0 ? a / b * 100 : 0
-
-export default function CapacityPage({ kind, notify }: Props) {
-  const { activeCompany, user } = useSystem()
-  const empresaId = activeCompany?.id
-  const { items: orders, loading: ordersLoading, error: ordersError } = useTenantCollection<ProductionOrderRecord>(empresaId, 'ordensProducao', 'numero')
-  const { items: products, loading: productsLoading, error: productsError } = useTenantCollection<Product>(empresaId, 'produtos', 'descricao')
-  const { items: configurations, loading: configLoading, error: configError } = useTenantCollection<CapacitySettingsRecord>(empresaId, 'configuracoesCapacidade', 'tipo')
-  const { items: balances, loading: balanceLoading, error: balanceError } = useTenantCollection<OperationBalance>(empresaId, 'saldosOperacoes', 'taskId')
-  const { items: allocations, loading: allocLoading, error: allocError } = useTenantCollection<OperationSchedule>(empresaId,'programacaoOperacoes','opNumero')
-  const { items: olderPrograms, loading: legacyLoading, error: legacyError } = useTenantCollection<LegacySchedule>(empresaId,'programacoes','opId')
-  const { items: collaborators, loading: workersLoading, error: workersError } = useTenantCollection<Collaborator>(empresaId,'colaboradores','nome')
-  const { items: unavailable, loading: unavailableLoading, error: unavailableError } = useTenantCollection<ResourceUnavailability>(empresaId,'indisponibilidadesRecursos','dataInicio')
-  const { items: timeEntries, loading: timingLoading, error: timingError } = useTenantCollection<TimedOperation>(empresaId,'temposOperacoes','opId')
-  const [week,setWeek] = useState(()=>new Date().toISOString().slice(0,10))
-  const stored = configurations.find(c => c.id === kind)
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState<CapacityResource[]>([])
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const machines = kind === 'maquinas'
-  const savedResources = stored?.recursos ?? []
-  const calculation = useMemo(
-    () => calculateCapacity(orders, products, savedResources, kind, Date.now(), balances, {
-      allocations,legacy:olderPrograms,collaborators,unavailable,timeEntries,weekStart:startOfWeek(week),
-    }),
-    [orders, products, stored, kind, balances, allocations,olderPrograms,collaborators,unavailable,timeEntries,week],
-  )
-  const { rows, totals } = calculation
-  const machineResources = configurations.find(c=>c.id==='maquinas')?.recursos??[]
-  const teamResources = configurations.find(c=>c.id==='maoObra')?.recursos??[]
-  const title = machines ? 'Carga Máquina' : 'Carga Mão de Obra'
-  const beginEdit = () => {
-    setDraft(savedResources.map(r => ({ ...r })))
-    setError('')
-    setEditing(true)
-  }
-  const patch = (id: string, patchValue: Partial<CapacityResource>) =>
-    setDraft(current => current.map(r => r.id === id ? { ...r, ...patchValue } : r))
-  const save = async () => {
-    if (!empresaId || !user || saving) return
-    if (draft.some(r => !r.nome.trim() || !Number.isSafeInteger(r.quantidade) || r.quantidade < 0
-      || !Number.isFinite(r.horasDia) || r.horasDia < 0 || r.horasDia > 24
-      || !Number.isSafeInteger(r.diasSemana) || r.diasSemana < 0 || r.diasSemana > 7
-      || !Number.isFinite(r.eficiencia) || r.eficiencia < 0 || r.eficiencia > 100)) {
-      setError('Confira os nomes, quantidades e limites de horas, dias e eficiência.')
-      return
-    }
-    if (new Set(draft.map(r => normalizeResourceName(r.nome))).size !== draft.length) {
-      setError('Não é possível cadastrar dois recursos com o mesmo nome.')
-      return
-    }
-    setSaving(true)
-    setError('')
-    try {
-      const batch = writeBatch(db)
-      batch.set(doc(db, 'empresas', empresaId, 'configuracoesCapacidade', kind), {
-        tipo: kind, recursos: draft.map(r => ({ ...r, nome: r.nome.trim() })),
-        alteradoEm: serverTimestamp(), alteradoPor: user.uid,
-      })
-      batch.set(doc(collection(db, 'empresas', empresaId, 'auditoria')), {
-        entidade: 'configuracao_capacidade', entidadeId: kind, acao: 'alterada',
-        resumo: title, uid: user.uid, em: serverTimestamp(),
-      })
-      await batch.commit()
-      setEditing(false)
-      notify('Capacidade atualizada com sucesso.')
-    } catch (reason) {
-      console.error(reason)
-      setError(reason instanceof Error ? reason.message : 'Não foi possível salvar os dados.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  if (ordersLoading || productsLoading || configLoading || balanceLoading || allocLoading || legacyLoading || workersLoading || unavailableLoading || timingLoading) {
-    return <div className="loading-panel"><Loader2 className="spin" size={22} /> Carregando capacidade...</div>
-  }
-  const configured = savedResources.some(r => r.ativo)
-  const rate = percentage(totals.planejadas, totals.capacidade)
-  return <div className="capacity-page">
-    <section className="page-intro capacity-intro">
-      <div>
-        <span className="section-kicker">Planejamento e acompanhamento de execução</span>
-        <h2>{title}</h2>
-        <p>{machines ? 'Compare operações atribuídas, máquinas e capacidade descontando manutenções.' :
-          'Confira horas, colaboradores ativos, ausências e a demanda das equipes.'}</p>
-      </div>
-      {!editing && <button className="primary-button" onClick={beginEdit}><Save size={16} /> Configurar capacidade</button>}
-    </section>
-
-    {(ordersError || productsError || configError || balanceError || allocError || legacyError || workersError || unavailableError || timingError || error) &&
-      <div className="form-error page-message">{error || ordersError || productsError || configError || balanceError || allocError || legacyError || workersError || unavailableError || timingError}</div>}
-
-    <div className="capacity-kpis">
-      <article className="panel"><small>Demanda restante (sem calendário)</small><strong>{numberHours(totals.planejadas)} h</strong><span>Quantidade boa restante × tempo-padrão por operação</span></article>
-      <article className="panel"><small>Disponibilidade da semana</small><strong>{numberHours(totals.capacidade)} h</strong><span>Recursos ativos × jornada × eficiência</span></article>
-      <article className="panel"><small>Tempo padrão concluído</small><strong>{numberHours(totals.concluidasPadrao)} h</strong><span>Horas-padrão equivalentes às unidades boas apontadas</span></article>
-      <article className="panel"><small>Horas reais / tempo decorrido</small><strong>{numberHours(totals.decorridas)} h</strong><span>Apontamento real quando disponível; em tarefas antigas, intervalo decorrido</span></article>
-    </div>
-
-    {!configured && !editing && <div className="capacity-note"><AlertTriangle size={17} /> Configure {machines ? 'as máquinas' : 'o tamanho e a jornada da equipe'} para comparar capacidade e demanda.</div>}
-    {totals.semTempo > 0 && <div className="capacity-note"><AlertTriangle size={17} /> {totals.semTempo} operação(ões) sem tempo padrão válido no Passaporte. Elas não entram na demanda calculada.</div>}
-      {!machines && rows.some(row => row.nome === 'Sem equipe atribuída') && <div className="capacity-note"><AlertTriangle size={17} /> Existem operações sem equipe responsável. No Passaporte Digital, abra uma revisão em rascunho, escolha a equipe em cada operação, publique-a e libere uma nova OP para usar a atribuição.</div>}
-    <section className="panel capacity-chart">
-      <div className="panel-head"><div><span className="section-kicker">Visão consolidada</span><h3>Demanda e disponibilidade</h3></div></div>
-      <div className="capacity-meter"><span style={{ width: `${Math.min(100, rate)}%`, background: rate > 100 ? '#c55243' : '#137c88' }} /></div>
-      <div className="capacity-meter-caption">
-        <span>{totals.capacidade > 0 ? `${numberHours(rate)}% de uma semana de capacidade` : 'Capacidade ainda não configurada'}</span>
-        <strong>{totals.capacidade > 0 && totals.planejadas > totals.capacidade
-          ? `Excesso de ${numberHours(totals.planejadas - totals.capacidade)} h`
-          : totals.capacidade > 0 ? `Folga de ${numberHours(totals.capacidade - totals.planejadas)} h` : '—'}</strong>
-      </div>
-      <p className="helper-text">A demanda soma todas as OPs abertas; a disponibilidade considera a semana de referência do calendário abaixo, colaboradores ativos, faltas, férias e manutenção. A barra não representa prazo garantido.</p>
-      <div className="capacity-summary">Operações: <strong>{totals.operacoes}</strong> · Em execução: <strong>{totals.emExecucao}</strong></div>
-    </section>
-
-    {editing && <section className="panel capacity-editor">
-      <div className="panel-head"><div><span className="section-kicker">Parâmetros por empresa</span><h3>{machines ? 'Parque de máquinas' : 'Gerenciar equipes'}</h3></div></div>
-      <p className="helper-text">{machines ? 'Informe a capacidade semanal. O nome da máquina deve corresponder ao nome usado no Passaporte.' : 'Cadastre e renomeie suas equipes. Cada equipe tem seu próprio número de pessoas, jornada e eficiência. As equipes podem ser organizadas livremente.'}</p>
-      {draft.length === 0 && <div className="capacity-empty-editor"><Users size={25} /><strong>{machines ? 'Nenhuma máquina cadastrada' : 'Nenhuma equipe cadastrada'}</strong><span>{machines ? 'Adicione uma máquina para começar.' : 'Adicione sua primeira equipe para definir a capacidade de trabalho.'}</span></div>}
-      <div className="capacity-resource-list">
-        {draft.map((r, index) => <article className="capacity-resource-card" key={r.id}>
-          <div className="capacity-resource-head">
-            <div className="capacity-resource-icon">{machines ? <Factory size={19} /> : <Users size={19} />}</div>
-            <div className="capacity-resource-identity">
-              <small>{machines ? `Máquina ${index + 1}` : `Equipe ${index + 1}`}</small>
-              <strong>{r.nome.trim() || (machines ? 'Nova máquina' : 'Nova equipe')}</strong>
-            </div>
-            <span className="capacity-resource-hours">{numberHours(r.quantidade * r.horasDia * r.diasSemana * r.eficiencia / 100)} h/semana</span>
-            <label className="capacity-resource-toggle"><input type="checkbox" checked={r.ativo} onChange={e => patch(r.id, { ativo: e.target.checked })} /> Ativa</label>
-            <button type="button" className="icon-button danger-icon" title={machines ? 'Remover máquina' : 'Remover equipe'} aria-label={machines ? 'Remover máquina' : 'Remover equipe'} onClick={() => setDraft(old => old.filter(item => item.id !== r.id))}><Trash2 size={17}/></button>
-          </div>
-          <div className="capacity-resource-fields">
-            <label className="capacity-resource-name">{machines ? 'Nome da máquina' : 'Nome da equipe'}<input value={r.nome} placeholder={machines ? 'Ex.: Reta industrial' : 'Ex.: Equipe de costura A'} onChange={e => patch(r.id, { nome: e.target.value })} /></label>
-            <label>{machines ? 'Máquinas' : 'Pessoas'}<input type="number" min="0" step="1" value={r.quantidade} onChange={e => patch(r.id, { quantidade: Number(e.target.value) })} /></label>
-            <label>Horas por dia<input type="number" min="0" max="24" step="0.5" value={r.horasDia} onChange={e => patch(r.id, { horasDia: Number(e.target.value) })} /></label>
-            <label>Dias por semana<input type="number" min="0" max="7" step="1" value={r.diasSemana} onChange={e => patch(r.id, { diasSemana: Number(e.target.value) })} /></label>
-            <label>Eficiência (%)<input type="number" min="0" max="100" step="1" value={r.eficiencia} onChange={e => patch(r.id, { eficiencia: Number(e.target.value) })} /></label>
-            <div className="pf-weekdays-field"><strong>Dias de trabalho</strong>
-              <div className="pf-weekday-picker">{[['Seg',1],['Ter',2],['Qua',3],['Qui',4],['Sex',5],['Sáb',6],['Dom',0]].map(([label,day])=>{
-                const selected=r.diasAtivos??Array.from({length:r.diasSemana},(_,i)=>i<6?i+1:0)
-                return <label key={day} className="pf-weekday"><input type="checkbox" checked={selected.includes(Number(day))}
-                  onChange={e=>patch(r.id,{diasAtivos:e.target.checked?[...selected,Number(day)]:selected.filter(x=>x!==Number(day))})}/>
-                  {label}</label>
-              })}</div>
-            </div>
-            <label>Turnos utilizados<select value={(r.turnos?.length?r.turnos:['integral']).join(',')} onChange={e=>patch(r.id,{turnos:e.target.value.split(',') as NonNullable<CapacityResource['turnos']>})}>
-              <option value="integral">Dia inteiro (sem divisão)</option><option value="manha">Somente manhã</option>
-              <option value="tarde">Somente tarde</option><option value="noite">Somente noite</option>
-              <option value="manha,tarde">Manhã + tarde</option><option value="manha,tarde,noite">Manhã + tarde + noite</option>
-            </select></label>
-          </div>
-        </article>)}
-      </div>
-      <div className="modal-actions">
-        <button className="secondary-button" onClick={() => setDraft(old => [...old, freshResource(kind)])}><Plus size={15}/> {machines ? 'Adicionar máquina' : 'Adicionar equipe'}</button>
-        <button className="secondary-button" disabled={saving} onClick={() => setEditing(false)}>Cancelar</button>
-        <button className="primary-button" disabled={saving} onClick={save}>{saving ? <Loader2 className="spin" size={16}/> : <Save size={16}/>} Salvar capacidade</button>
-      </div>
-    </section>}
-
-    <section className="panel">
-      <div className="panel-head"><div><span className="section-kicker">Análise por recurso</span><h3>{machines ? 'Máquinas e carga programada' : 'Equipe e demanda'}</h3></div>{machines ? <Factory size={19} /> : <Users size={19}/>}</div>
-      {rows.length === 0 ? <div className="empty-state"><strong>Sem operações para analisar</strong><span>Libere uma OP com Passaporte publicado ou cadastre a capacidade.</span></div>
-        : <div className="table-wrap"><table><thead><tr><th>Recurso</th><th>Demanda restante</th><th>Capacidade semanal</th><th>Concluído padrão</th><th>Decorrido real</th><th>Utilização*</th></tr></thead><tbody>
-          {rows.map(row => <tr key={row.nome}><td><strong>{row.nome}</strong>{!row.configurado && <small className="capacity-warning"> · Sem capacidade cadastrada</small>}</td>
-            <td>{numberHours(row.previstasHoras)} h</td><td>{row.configurado ? `${numberHours(row.capacidadeHoras)} h` : '—'}</td>
-            <td>{numberHours(row.concluidasHoras)} h</td><td>{numberHours(row.decorridasHoras)} h</td>
-            <td>{row.capacidadeHoras > 0 && (machines || row.tarefas > 0) ? `${numberHours(percentage(row.previstasHoras, row.capacidadeHoras))}%` : '—'}</td></tr>)}
-        </tbody></table></div>}
-      {!machines && <p className="helper-text">As operações são vinculadas às equipes no Passaporte Digital, em cada revisão de produto. Quando uma OP é liberada, a atribuição da equipe fica registrada na operação. Operações antigas sem vínculo aparecem em “Sem equipe atribuída”; novas atribuições valem para novas OPs.</p>}
-      <p className="helper-text">* A demanda considera unidades ainda não aprovadas × tempo-padrão. Atribuições de programação por operação prevalecem sobre a Ficha Técnica congelada. Quando há colaboradores cadastrados para uma equipe, somente os ativos entram na capacidade; no restante, vale a quantidade manual.</p>
-    </section>
-    <CapacityTimelinePanel kind={kind} orders={orders} balances={balances} allocations={allocations}
-      legacy={olderPrograms} machines={machineResources} teams={teamResources}
-      collaborators={collaborators} unavailable={unavailable} week={week} setWeek={setWeek}/>
-  </div>
+import {useEffect,useState} from 'react'
+import {useSystem} from '../system/SystemProvider'
+import {useTenantCollection} from '../hooks/useTenantCollection'
+import {getTechnicalRevision} from '../firebase/technicalSheetRepository'
+import {subscribePopMarkers} from '../firebase/popTimerRepository'
+import {loadCapacityPlan,saveCapacityPlan} from '../firebase/capacityStudyRepository'
+import {emptyStudy,studyTimes,operationTime,calculateCapacity,type CapacityPlan,type OperationStudy} from '../domain/capacityStudy'
+import type {TechnicalRevision,TechnicalSheetSummary,Product,TechnicalOperation} from '../domain/types'
+import type {PopTimeMarker} from '../domain/popTimer'
+import '../capacity-study.css'
+const fmt=(n:number|null,d=2)=>n===null||!Number.isFinite(n)?'—':n.toLocaleString('pt-BR',{maximumFractionDigits:d})
+const num=(s:string)=>Number(s.replace(',','.'))
+const blank=(code:string,revision:number):CapacityPlan=>({id:encodeURIComponent(code)+'-'+revision,productCode:code,revision,target:340,minutes:510,efficiency:85,days:21,people:null,machines:{},studies:{},updatedAt:'',author:''})
+function Field({label,value,onChange,min=0,max,step=1,disabled=false}:{label:string;value:number|null;onChange:(n:number|null)=>void;min?:number;max?:number;step?:number;disabled?:boolean}){
+ return <label><span>{label}</span><input type="number" min={min} max={max} step={step} disabled={disabled} value={value??''} onChange={e=>{const v=e.target.value;if(v===''){onChange(null);return}const n=Number(v);if(Number.isFinite(n)&&n>=min&&(max===undefined||n<=max))onChange(n)}}/></label>
+}
+function StudyEditor({op,study,change,company,editable,minutes}:{op:TechnicalOperation;study:OperationStudy;change:(s:OperationStudy)=>void;company:string;editable:boolean;minutes:number}){
+ const [input,setInput]=useState(''),[markers,setMarkers]=useState<PopTimeMarker[]>([]),[err,setErr]=useState('')
+ const [selected,setSelected]=useState<string[]>([])
+ useEffect(()=>{setMarkers([]);setSelected([]);setErr('');if(op.pop?.id)return subscribePopMarkers(company,op.pop.id,setMarkers,e=>setErr(e.message))},[company,op.pop?.id])
+ const result=studyTimes(study.samples,study.filterPct,study.allowancePct),standard=operationTime(study,op.tempoPadraoMin)
+ const add=()=>{const n=num(input);if(!Number.isFinite(n)||n<=0){setErr('Informe segundos maiores que zero.');return}change({...study,samples:[...study.samples,{id:crypto.randomUUID(),seconds:n,source:'Manual'}]});setInput('');setErr('')}
+ return <div className="capacity-study">
+ <div className="capacity-fields"><Field label="Faixa de tolerância (%)" value={study.filterPct} min={0} max={100} disabled={!editable} onChange={v=>change({...study,filterPct:v??0})}/><Field label="Acréscimo ao tempo (%)" value={study.allowancePct} min={0} max={100} disabled={!editable} onChange={v=>change({...study,allowancePct:v??0})}/><Field label="Tempo informado (min) — opcional" value={study.overrideMin} min={0.0001} step={0.0001} disabled={!editable} onChange={v=>change({...study,overrideMin:v})}/></div>
+ <label className="capacity-check"><input type="checkbox" checked={study.manual||/^manual$/i.test(op.maquina.trim())} disabled={!editable||/^manual$/i.test(op.maquina.trim())} onChange={e=>change({...study,manual:e.target.checked})}/> Operação manual (sem máquina)</label>
+ <div className="capacity-actions"><label><span>Medição em segundos</span><input type="text" inputMode="decimal" placeholder="Ex.: 23,5" value={input} disabled={!editable} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&editable)add()}}/></label><button className="primary-button" disabled={!editable} onClick={add}>Adicionar medição</button></div>
+ <div className="capacity-samples">{study.samples.map(s=><span key={s.id} className={result.accepted.some(a=>a.id===s.id)?'accepted':'excluded'} title={s.source}>{fmt(s.seconds,3)} s {editable&&<button aria-label="Remover medição" onClick={()=>change({...study,samples:study.samples.filter(x=>x.id!==s.id)})}>×</button>}</span>)}</div>
+ {op.pop&&<details><summary>Importar marcadores do POP vinculado ({markers.filter(m=>!study.samples.some(s=>s.id===m.id)).length})</summary><p>Selecione somente medições de um ciclo completo desta operação. Marcadores de subetapas não equivalem ao tempo da peça.</p><div className="capacity-marker-list">{markers.filter(m=>!study.samples.some(s=>s.id===m.id)).map(m=><label className="capacity-check" key={m.id}><input type="checkbox" disabled={!editable} checked={selected.includes(m.id)} onChange={e=>setSelected(a=>e.target.checked?[...a,m.id]:a.filter(x=>x!==m.id))}/>{m.name} · {fmt(m.durationMs/1000,3)} s · {m.author}</label>)}</div><button className="secondary-button" disabled={!editable||!selected.length} onClick={()=>{change({...study,samples:[...study.samples,...markers.filter(m=>selected.includes(m.id)&&!study.samples.some(s=>s.id===m.id)).map(m=>({id:m.id,seconds:m.durationMs/1000,source:'POP: '+m.name}))]});setSelected([])}}>Importar selecionados</button></details>}
+ {err&&<p role="alert" className="form-error">{err}</p>}
+ <div className="capacity-metrics"><div><small>Média inicial</small><b>{fmt(result.avg)} s</b></div><div><small>Faixa válida</small><b>{fmt(result.low)} – {fmt(result.high)} s</b></div><div><small>Observações válidas</small><b>{result.accepted.length}/{study.samples.length}</b></div><div><small>Média filtrada</small><b>{fmt(result.filtered)} s</b></div><div><small>Tempo padrão efetivo</small><b>{fmt(standard,4)} min</b></div><div><small>Peças/h · peças/dia teóricas</small><b>{standard?fmt(60/standard):'—'} · {standard?fmt(minutes/standard):'—'}</b></div></div>
+ <p className="helper-text">Fonte do tempo: {study.overrideMin!==null?'Informado manualmente':study.samples.length?'Estudo de tempos':'Ficha Técnica'}. Os cálculos não alteram a Ficha Técnica publicada.</p>
+ {study.samples.length>0&&!result.accepted.length&&<p className="form-error">Nenhuma observação dentro da faixa. Revise as medições ou a tolerância.</p>}
+ </div>
+}
+export default function CapacityPage({notify}:{notify:(s:string)=>void}){
+ const system=useSystem(),company=system.activeCompany?.id,editable=system.activeMembership.perfis.some(r=>['admin','engenharia','pcp'].includes(r))
+ const products=useTenantCollection<Product>(company,'produtos','descricao'),summaries=useTenantCollection<TechnicalSheetSummary>(company,'fichas','produtoDescricao')
+ const [product,setProduct]=useState(''),[rev,setRev]=useState(''),[sheet,setSheet]=useState<TechnicalRevision|null>(null),[plan,setPlan]=useState<CapacityPlan|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[dirty,setDirty]=useState(false),[tab,setTab]=useState<'tempos'|'maquinas'|'pessoas'>('tempos'),[expanded,setExpanded]=useState('')
+ const summary=summaries.items.find(s=>s.produtoCodigo===product)
+ const revisions=[...new Set([summary?.revisaoVigente,summary?.revisaoRascunho].filter((n):n is number=>typeof n==='number'&&n>0))]
+ useEffect(()=>{if(!rev&&revisions.length)setRev(String(revisions[0]))},[product,summary?.revisaoVigente,summary?.revisaoRascunho,rev])
+ useEffect(()=>{let live=true;setPlan(null);setSheet(null);setDirty(false);setExpanded('');setError('');if(!company||!product||!rev)return;setBusy(true);Promise.all([getTechnicalRevision(company,product,Number(rev)),loadCapacityPlan(company,product,Number(rev))]).then(([s,p])=>{if(!live)return;if(!s)throw new Error('Ficha Técnica não encontrada.');setSheet(s);setPlan(p??blank(product,Number(rev)))}).catch(e=>{if(live)setError(e instanceof Error?e.message:String(e))}).finally(()=>{if(live)setBusy(false)});return()=>{live=false}},[company,product,rev])
+ const change=(patch:Partial<CapacityPlan>)=>{setPlan(p=>p?{...p,...patch}:p);setDirty(true)}
+ useEffect(()=>{if(!dirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty])
+ const canLeave=()=>!dirty||window.confirm('Descartar as mudanças não salvas deste planejamento?')
+ const save=async()=>{if(!company||!plan||!editable)return;setBusy(true);setError('');try{setPlan(await saveCapacityPlan(company,plan,system.user.displayName));setDirty(false);notify('Planejamento de capacidade salvo.')}catch(e){setError(e instanceof Error?e.message:String(e))}finally{setBusy(false)}}
+ const ops=[...(sheet?.operacoes??[])].sort((a,b)=>a.ordem-b.ordem)
+ const calc=plan?calculateCapacity(ops.map(o=>({id:o.id,name:o.nome,machine:o.maquina??'',manual:!!plan.studies[o.id]?.manual||/^manual$/i.test((o.maquina??'').trim()),standardMin:operationTime(plan.studies[o.id]??emptyStudy(),o.tempoPadraoMin)})),plan):null
+ return <div className="capacity-page"><div className="pf-ft-only-intro"><div><span className="pf-ft-only-stage">ENGENHARIA DE PRODUÇÃO</span><h1>Carga Máquina e Mão de Obra</h1><p>Estudo de tempos, sequência operacional e dimensionamento de recursos.</p></div></div>
+ <section className="panel"><div className="panel-head"><h2>Planejamento do produto</h2>{plan&&editable&&<button className="primary-button" disabled={busy||!dirty} onClick={()=>void save()}>{busy?'Salvando...':dirty?'Salvar planejamento':'Planejamento salvo'}</button>}</div><div className="capacity-fields"><label><span>Produto da Ficha Técnica</span><select value={product} disabled={busy} onChange={e=>{if(canLeave()){setRev('');setProduct(e.target.value)}}}><option value="">Selecione um produto</option>{products.items.filter(p=>!p.excluido&&p.status==='ativo'&&summaries.items.some(s=>s.produtoCodigo===p.codigo&&(s.revisaoVigente||s.revisaoRascunho))).map(p=><option value={p.codigo} key={p.id}>{p.codigo} — {p.descricao}</option>)}</select></label><label><span>Revisão</span><select value={rev} disabled={busy} onChange={e=>{if(canLeave())setRev(e.target.value)}}><option value="">Selecione</option>{revisions.map(n=><option key={n} value={n}>REV {n}{n===summary?.revisaoVigente?' · Vigente':' · Rascunho'}</option>)}</select></label></div>
+ {(products.loading||summaries.loading||busy)&&<p>Carregando...</p>}{(error||products.error||summaries.error)&&<p role="alert" className="form-error">{error||products.error||summaries.error}</p>}
+ {plan&&<><div className="capacity-fields"><Field label="Meta de peças/dia" value={plan.target} min={1} disabled={!editable||busy} onChange={v=>change({target:v??1})}/><Field label="Minutos disponíveis/dia" value={plan.minutes} min={1} max={1440} disabled={!editable||busy} onChange={v=>change({minutes:v??1})}/><Field label="Eficiência (%)" value={plan.efficiency} min={1} max={100} disabled={!editable||busy} onChange={v=>change({efficiency:v??1})}/><Field label="Dias úteis" value={plan.days} min={1} max={31} disabled={!editable||busy} onChange={v=>change({days:v??1})}/><Field label="Colaboradores disponíveis" value={plan.people} disabled={!editable||busy} onChange={v=>change({people:v===null?null:Math.floor(v)})}/></div><p className="helper-text">Planejamento independente da ordem de produção. Ajuste a meta e os recursos conforme a realidade da empresa.</p></>}
+ </section>
+ {plan&&calc&&<><div className="capacity-metrics capacity-overview"><div><small>Tempo padrão por peça</small><b>{calc.ready?fmt(calc.total,4):'Incompleto'} min</b></div><div><small>Máquinas necessárias</small><b>{calc.ready?calc.rows.reduce((a,r)=>a+r.rounded,0):'—'}</b></div><div><small>Pessoas necessárias</small><b>{calc.ready?calc.peopleRequired:'—'}</b></div><div><small>Capacidade estimada/dia</small><b>{fmt(calc.actual===null?null:Math.floor(calc.actual),0)} peças</b></div></div>
+ {!calc.ready&&<p className="capacity-warning">Complete os tempos e equipamentos de todas as operações antes de usar o resultado. {calc.missing.length} operação(ões) incompleta(s). Operações sem equipamento devem ser marcadas como manuais.</p>}
+ <nav className="pop-tabs">{([['tempos','Estudo de tempos / sequência'],['maquinas','Carga de máquinas'],['pessoas','Carga de mão de obra']] as const).map(([id,title])=><button key={id} className={'secondary-button '+(tab===id?'pop-tab-active':'')} onClick={()=>setTab(id)}>{title}</button>)}</nav>
+ {tab==='tempos'&&<section className="panel"><h2>Sequência operacional</h2><p className="helper-text">Operações da revisão selecionada, na ordem da Ficha Técnica. Abra cada operação para registrar ou importar medições.</p>{!ops.length&&<p>Cadastre operações na Ficha Técnica.</p>}{ops.map((o,i)=>{const st=plan.studies[o.id]??emptyStudy(),t=operationTime(st,o.tempoPadraoMin);return <div className="capacity-operation" key={o.id}><button className="capacity-op-title" onClick={()=>setExpanded(x=>x===o.id?'':o.id)}><span>{i+1}. {o.nome||o.codigo}</span><span>{st.manual?'Manual':o.maquina||'Sem equipamento'} · {fmt(t,4)} min · {expanded===o.id?'−':'+'}</span></button>{expanded===o.id&&company&&<StudyEditor op={o} study={st} company={company} editable={editable&&!busy} minutes={plan.minutes} change={v=>change({studies:{...plan.studies,[o.id]:v}})}/>}</div>})}</section>}
+ {tab==='maquinas'&&<section className="panel"><h2>Carga de máquinas</h2><p className="helper-text">Carga = tempo padrão por equipamento × meta. Necessidade = carga ÷ minutos efetivos; arredondamento para cima por tipo de equipamento.</p><div className="capacity-table"><table><thead><tr>{['Equipamento','Min/peça','Carga min/dia','Necessidade exata','Máquinas necessárias','Disponíveis','Ocupação','Capacidade/dia'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{calc.rows.map(r=><tr key={r.key}><td>{r.name}</td><td>{fmt(r.time,4)}</td><td>{fmt(r.load)}</td><td>{calc.ready?fmt(r.required,3):'—'}</td><td>{calc.ready?r.rounded:'—'}</td><td><Field label="" value={r.available} disabled={!editable||busy} onChange={v=>{const m={...plan.machines};if(v===null)delete m[r.key];else m[r.key]=Math.floor(v);change({machines:m})}}/></td><td className={r.occupancy!==null&&r.occupancy>100?'capacity-danger':''}>{calc.ready?(r.available===0?'Sem máquina':r.occupancy===null?'—':fmt(r.occupancy)+'%'):'—'}</td><td>{calc.ready?fmt(r.capacity===null?null:Math.floor(r.capacity),0):'—'}</td></tr>)}</tbody></table></div><p>Operações manuais não exigem máquina, mas entram no cálculo de mão de obra.</p></section>}
+ {tab==='pessoas'&&<section className="panel"><h2>Carga de mão de obra</h2><div className="capacity-metrics"><div><small>Jornada efetiva por pessoa</small><b>{fmt(calc.effective)} min</b></div><div><small>Carga total</small><b>{calc.ready?fmt(calc.total*plan.target):'—'} min/dia</b></div><div><small>Necessidade equivalente</small><b>{calc.ready?fmt(calc.labor,3):'—'}</b></div><div><small>Pessoas inteiras necessárias</small><b>{calc.ready?calc.peopleRequired:'—'}</b></div><div><small>Capacidade teórica da equipe</small><b>{calc.ready?fmt(calc.peopleCapacity===null?null:Math.floor(calc.peopleCapacity),0):'—'} peças/dia</b></div><div><small>Capacidade mensal limitada pelos recursos</small><b>{fmt(calc.monthly,0)} peças</b></div></div>{calc.ready&&plan.people!==null&&<p className={plan.people<calc.peopleRequired?'capacity-warning':''}>{plan.people<calc.peopleRequired?'Déficit de '+(calc.peopleRequired-plan.people)+' pessoa(s).':'Equipe suficiente para a carga total estimada.'}</p>}<h3>Ocupação por operação</h3><div className="capacity-table"><table><thead><tr><th>Operação</th><th>Tempo padrão (min)</th><th>Carga (min/dia)</th><th>Equivalente de pessoa</th><th>Ocupação de uma pessoa</th></tr></thead><tbody>{ops.map(o=>{const t=operationTime(plan.studies[o.id]??emptyStudy(),o.tempoPadraoMin),load=t===null?null:t*plan.target,ratio=load===null?null:load/calc.effective;return <tr key={o.id}><td>{o.nome}</td><td>{fmt(t,4)}</td><td>{fmt(load)}</td><td>{fmt(ratio,3)}</td><td className={ratio!==null&&ratio>1?'capacity-danger':''}>{ratio===null?'—':fmt(ratio*100)+'%'}</td></tr>})}</tbody></table></div><p className="helper-text">Estimativa de capacidade agregada, não garante balanceamento real por habilidades, precedência ou turnos. Informe a quantidade disponível de todos os equipamentos e pessoas para obter a estimativa limitada pelos recursos.</p></section>}
+ </>}
+ </div>
 }
