@@ -58,10 +58,26 @@ service cloud.firestore {
         allow update: if isPrincipalWorkspace(empresaId) && resource.data.status == 'draft' && request.resource.data.status in ['draft','published'] && request.resource.data.groupId == resource.data.groupId && request.resource.data.version == resource.data.version;
         allow delete: if false;
       }
+      match /popTimeMarkers/{markerId} {
+        allow read: if isPrincipalWorkspace(empresaId);
+        allow create: if isPrincipalWorkspace(empresaId)
+          && request.resource.data.id == markerId
+          && request.resource.data.popId is string
+          && exists(/databases/$(database)/documents/empresas/$(empresaId)/pops/$(request.resource.data.popId))
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 120
+          && request.resource.data.durationMs is int
+          && request.resource.data.totalMs is int
+          && request.resource.data.durationMs > 0
+          && request.resource.data.totalMs >= request.resource.data.durationMs;
+        allow update, delete: if false;
+      }
       match /{collectionName}/{docId} {
         allow read, create, update: if isPrincipalWorkspace(empresaId)
           && collectionName != 'auditoria'
           && collectionName != 'pops'
+          && collectionName != 'popTimeMarkers'
           && collectionName != 'inspecoes';
         allow delete: if false;
       }
@@ -70,6 +86,7 @@ service cloud.firestore {
         allow read, create, update: if isPrincipalWorkspace(empresaId)
           && collectionName != 'auditoria'
           && collectionName != 'pops'
+          && collectionName != 'popTimeMarkers'
           && collectionName != 'inspecoes'
           && collectionName != 'produtos';
         allow delete: if false;

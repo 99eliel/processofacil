@@ -14,3 +14,6 @@ Ao criar um POP, o usuário escolhe entre um procedimento independente (sem prod
 
 ## Exemplos de treinamento
 Na biblioteca, clique em Carregar exemplos fictícios para importar seis POPs independentes (rascunhos). IDs estáveis impedem duplicatas e substituição de edições. Vídeos e fotos ficam sem links/arquivos. Os dados e tempos são ilustrativos; não servem como instruções aprovadas de produção. A indicação de demonstração também aparece na prévia e impressão.
+
+## Cronoanálise
+Cronômetro acima do vídeo na consulta e na aba Vídeos do editor. Iniciar, pausar, nomear e salvar marcador; retomar mede a próxima etapa. Cada registro guarda duração da etapa, acumulado, revisão, sessão, autor e data em `empresas/{empresaId}/popTimeMarkers`. O POP precisa estar salvo antes do primeiro marcador. O contador é manual e independente do player; continua enquanto estiver iniciado, inclusive ao trocar de aba do POP. Zerar não apaga marcadores. A medição não modifica o tempo padrão nem o documento publicado. O cronômetro não sai na impressão. Regras privadas precisam ser publicadas separadamente no Firebase.

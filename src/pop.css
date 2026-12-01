@@ -13,3 +13,29 @@
 .pop-creation-option strong{font-size:15px;line-height:1.35}
 .pop-creation-option small{font-size:12px;line-height:1.5;color:#b1c7da}
 @media(max-width:420px){#root .pop-creation-option{grid-template-columns:36px minmax(0,1fr) 16px;gap:9px;padding:12px}.pop-creation-icon{width:36px;height:36px}.pop-creation-icon svg{width:21px}}
+
+/* Cronoanálise digital, independente da impressão e da revisão do POP. */
+.pop-stopwatch{background:#0a223b;color:#eef6ff;border:1px solid #355873;border-radius:12px;padding:13px;margin:0 0 10px;display:grid;gap:10px;min-width:0;color-scheme:dark}
+.pop-stopwatch .pop-timer-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;color:#76e0d7;font-size:13px}
+.pop-stopwatch .pop-timer-title strong{color:#eef6ff!important;flex:1}
+.pop-timer-title>span{font-size:10px;color:#b1c7da}
+.pop-timer-display{text-align:center;border-radius:9px;background:#06182c;padding:10px 4px;display:grid;gap:5px}
+.pop-stopwatch .pop-timer-display output{font-family:ui-monospace,Consolas,monospace;font-size:clamp(21px,3vw,32px);font-weight:700;color:#76e0d7;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
+.pop-stopwatch small,.pop-stopwatch .pop-timer-hint,.pop-stopwatch .pop-timer-history p{font-size:11px;color:#b1c7da!important;line-height:1.45;margin:0}
+.pop-timer-buttons{display:flex;gap:8px;flex-wrap:wrap}
+.pop-stopwatch button{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#103452;color:#eef6ff;border:1px solid #355873;border-radius:8px;padding:8px 11px;font:inherit;font-size:12px;cursor:pointer}
+.pop-stopwatch .pop-timer-main{background:#176db0;border-color:#408ac0;flex:1}
+.pop-stopwatch button:disabled{opacity:.55;cursor:not-allowed}
+.pop-stopwatch button:not(:disabled):hover{border-color:#76e0d7}
+.pop-timer-save{display:grid;gap:8px}
+.pop-timer-save label{display:grid;gap:5px;font-size:12px}
+.pop-stopwatch input{background:#071d33;color:#eef6ff;border:1px solid #355873;border-radius:7px;padding:8px;min-width:0;width:100%;font:inherit}
+.pop-timer-history{border-top:1px solid #355873;padding-top:9px;font-size:12px}
+.pop-timer-history summary{cursor:pointer;color:#d0e5f5;font-weight:700}
+.pop-timer-list{display:grid;gap:7px;margin-top:8px;max-height:300px;overflow:auto}
+.pop-timer-marker{display:grid;gap:3px;background:#102f4e;border-radius:7px;padding:8px;font-size:11px;overflow-wrap:anywhere}
+.pop-stopwatch .pop-timer-marker strong{color:#eef6ff!important;font-size:12px}
+.pop-stopwatch .pop-timer-marker b{color:#76e0d7}
+.pop-stopwatch .pop-timer-error{color:#ffb7b7!important;font-size:12px;margin:0}
+.pop-stopwatch .pop-timer-notice{color:#76e0d7!important;font-size:12px;margin:0}
+@media print{.pop-stopwatch{display:none!important}}

@@ -72,15 +72,30 @@ service cloud.firestore {
         allow update: if writable(companyId,'pops') && resource.data.status == 'draft' && request.resource.data.status in ['draft','published'] && request.resource.data.groupId == resource.data.groupId && request.resource.data.version == resource.data.version;
         allow delete: if false;
       }
+      match /popTimeMarkers/{markerId} {
+        allow read: if isMember(companyId);
+        allow create: if (writable(companyId,'pops') || hasRole(companyId,'pcp') || hasRole(companyId,'operador')) && request.resource.data.uid == request.auth.uid
+          && request.resource.data.id == markerId
+          && request.resource.data.popId is string
+          && exists(/databases/$(database)/documents/empresas/$(companyId)/pops/$(request.resource.data.popId))
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 120
+          && request.resource.data.durationMs is int
+          && request.resource.data.totalMs is int
+          && request.resource.data.durationMs > 0
+          && request.resource.data.totalMs >= request.resource.data.durationMs;
+        allow update, delete: if false;
+      }
       match /{coll}/{docId} {
         allow read: if isMember(companyId) && coll != 'membros';
-        allow create, update: if coll != 'membros' && coll != 'auditoria' && coll != 'inspecoes' && coll != 'pops' &&
+        allow create, update: if coll != 'membros' && coll != 'auditoria' && coll != 'inspecoes' && coll != 'pops' && coll != 'popTimeMarkers' &&
           writable(companyId,coll);
         allow delete: if false;
       }
       match /{coll}/{docId}/{nested=**} {
         allow read: if isMember(companyId) && coll != 'membros';
-        allow create, update: if coll != 'membros' && coll != 'produtos' && coll != 'pops' &&
+        allow create, update: if coll != 'membros' && coll != 'produtos' && coll != 'pops' && coll != 'popTimeMarkers' &&
           writable(companyId,coll);
         allow delete: if false;
       }
