@@ -3,7 +3,7 @@ import { ArrowLeft, Check, CheckCircle2, ChevronRight, FileText, HelpCircle, Hom
 import { useSystem } from './system/SystemProvider'
 import TechnicalSheetsPage from './pages/TechnicalSheetsPage'
 import PopPage from './pages/PopPage'
-import CapacityPage from './pages/CapacityPage'
+import LoadStudyPage from './pages/LoadStudyPage'
 import { useLocation, useNavigate } from 'react-router-dom'
 import './pop.css'
 import { PROJECT_ROADMAP } from './domain/projectRoadmap'
@@ -105,7 +105,7 @@ export default function App() {
           </div>
           <TechnicalSheetsPage notify={notify}/>
         </div>}
-        {page === 'carga' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><CapacityPage key={system.activeCompany?.id||'none'} notify={notify}/></>}
+        {page === 'carga' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><LoadStudyPage key={system.activeCompany?.id||'none'} notify={notify}/></>}
         {page === 'pop' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><PopPage key={focusId || 'library'} notify={notify} focusId={focusId} onLinked={()=>setSheetVisited(false)}/></>}
       </main>
     </div>
