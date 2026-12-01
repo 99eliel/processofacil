@@ -2,3 +2,79 @@
 .ft-extra-panel{display:grid;gap:16px}.ft-development-entry{border:1px solid #355873;background:#102f4e;padding:12px;border-radius:10px;margin:10px 0}.ft-development-entry textarea,.ft-extra-panel textarea{width:100%}.ft-import-button{position:relative;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}.ft-import-button input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}.ft-annotation-stage{position:relative;width:100%;line-height:0}.ft-annotation-stage img,.ft-image-card .ft-annotation-stage img,.pf-pdf-photo-grid .ft-annotation-stage img{width:100%;height:auto;max-height:none;display:block;object-fit:contain}.ft-annotation-stage.ft-marking{cursor:crosshair}.ft-photo-pin{position:absolute;transform:translate(-50%,-50%);border:2px solid white;box-shadow:0 0 0 2px #0b375b;border-radius:50%;width:22px;height:22px;display:grid;place-items:center;background:#0b375b;color:white;font:bold 11px/1 Arial;pointer-events:none}.ft-photo-notes{display:grid;gap:5px;padding:4px}.ft-photo-notes>div{display:flex;align-items:center;gap:5px;font-size:11px;overflow-wrap:anywhere}.ft-photo-notes input{min-width:0;flex:1}.ft-note-controls{display:grid;gap:5px;padding:6px}.ft-note-controls input{min-width:0;width:100%}
 .pf-pdf-paper.fti-paper{font:8.5pt/1.25 Arial,Helvetica,sans-serif;color:#14253b}.fti-header{display:flex;align-items:center;gap:4mm;background:#102b51;color:white;padding:3mm 4mm;margin-bottom:3mm;break-inside:avoid}.fti-header img{height:19mm;width:19mm;object-fit:contain}.fti-header h1{font-size:20pt;color:white}.fti-meta{display:grid;grid-template-columns:1fr 1.6fr .7fr 1fr 1.3fr;margin-bottom:3mm;break-inside:avoid}.fti-meta>div{border:1px solid #c4cfdc;padding:1.5mm;text-align:center;display:flex;flex-direction:column;gap:1mm;overflow-wrap:anywhere}.fti-meta small{text-transform:uppercase;color:#5b6777;font-size:7pt;font-weight:bold}.fti-meta strong{font-size:10pt;color:#102b51}.fti-meta span{font-size:7pt}.fti-meta .fti-approved{color:#16815b}.fti-block{margin:0 0 2.8mm;min-width:0}.fti-block h2{background:#102b51;color:#fff;font-size:9pt;line-height:1.2;padding:1mm 1.5mm;margin:0 0 .8mm;text-transform:uppercase;break-after:avoid;page-break-after:avoid}.fti-paper table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8pt;line-height:1.2}.fti-paper th,.fti-paper td{border:1px solid #ccd6e1;padding:1.25mm;vertical-align:top;text-align:left;overflow-wrap:anywhere}.fti-paper th{background:#e9eef5;color:#102b51;font-weight:700}.fti-paper td small{display:block;font-size:7pt;color:#536477}.fti-paper table thead{display:table-header-group}.fti-paper tr{break-inside:avoid}.fti-paper tfoot th,.fti-paper tfoot td{background:#e9eef5}.fti-hero{display:grid;grid-template-columns:1.15fr 1fr;gap:2mm;align-items:start;border:1px solid #ccd6e1;padding:1.5mm}.fti-hero table th{width:33%}.fti-photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1mm}.fti-photos.fti-one-photo{grid-template-columns:1fr}.fti-photos figure{min-width:0;margin:0;break-inside:avoid}.fti-photos figure figcaption{font-size:7pt;text-align:center;color:#52647a}.fti-photos .ft-photo-pin{width:16px;height:16px;font-size:8px}.fti-measures th:first-child{width:24%}.fti-measures th:nth-child(2){width:8%}.fti-measures th:not(:first-child),.fti-measures td{text-align:center;padding:1mm .4mm}.fti-many-sizes{font-size:7pt!important}.fti-paper .fti-base{background:#dce5f4;font-weight:bold}.fti-paper thead .fti-base{background:#102b51;color:white}.fti-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:3mm;align-items:start;break-inside:avoid}.fti-pair table th[scope=row]{width:45%}.fti-operations th:first-child{width:7%}.fti-operations th:nth-child(2){width:36%}.fti-operations th:nth-child(3){width:19%}.fti-operations th:nth-child(4){width:13%}.fti-quality{display:grid;grid-template-columns:1fr 1fr;border:1px solid #ccd6e1}.fti-quality>div{padding:1.5mm;min-width:0}.fti-quality>div+div{border-left:1px solid #ccd6e1}.fti-paper ul{padding-left:4mm;margin:1mm 0;list-style:disc}.fti-paper li{margin:1mm 0}.fti-dna{display:grid;grid-template-columns:1.6fr .8fr 1fr .8fr;border:1px solid #ccd6e1;break-inside:avoid}.fti-dna>div{display:flex;flex-direction:column;align-items:center;gap:1mm;padding:2mm;min-width:0;border-right:1px solid #ccd6e1}.fti-dna>div:first-child{align-items:start}.fti-dna strong{font-size:14pt;color:#102b51}.fti-dna svg{max-width:100%;height:auto}.fti-text{white-space:pre-wrap;padding:1mm;border:1px solid #ccd6e1}.fti-paper .pf-pdf-footer{font-size:7pt;margin-top:3mm;padding-top:2mm}.fti-paper .pf-pdf-footer strong{font-size:7pt}
 @media print{.fti-header,.fti-meta,.fti-hero,.fti-dna{break-inside:avoid}.fti-paper .fti-pair{break-inside:avoid}.fti-paper .fti-block{break-inside:auto}.fti-paper .ft-annotation-stage img{max-height:none}.fti-paper .ft-photo-notes{font-size:7pt}.fti-paper .ft-photo-pin{print-color-adjust:exact}}
+
+/* Folha industrial: neutraliza larguras mínimas das tabelas de edição.
+   O tamanho dos campos é determinado pelo conteúdo, não por altura fixa. */
+.pf-pdf-overlay .fti-paper,
+.pf-pdf-overlay .fti-paper *{box-sizing:border-box}
+.pf-pdf-overlay .fti-paper{font:10pt/1.36 Arial,Helvetica,sans-serif;color:#14253b}
+.pf-pdf-overlay .fti-paper table{width:100%;min-width:0!important;max-width:100%;table-layout:fixed;font-size:9.5pt;line-height:1.34;border-collapse:collapse}
+.pf-pdf-overlay .fti-paper :is(th,td){min-width:0!important;max-width:none;height:auto;vertical-align:top;white-space:normal!important;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;word-break:normal;letter-spacing:normal;text-transform:none;padding:1.55mm 1.5mm}
+.pf-pdf-overlay .fti-paper th{font-size:9pt;font-weight:700}
+.fti-paper .fti-block{margin-bottom:3.3mm;min-width:0}
+.fti-paper .fti-block h2{font-size:10pt;line-height:1.25;padding:1.2mm 1.7mm;margin-bottom:.9mm}
+.fti-paper .fti-header{padding:3mm 4mm}
+.fti-paper .fti-meta{grid-template-columns:minmax(0,1fr) minmax(0,1.55fr) minmax(0,.65fr) minmax(0,1fr) minmax(0,1.3fr)}
+.fti-paper .fti-meta>div{min-width:0;padding:1.8mm 1mm;justify-content:center}
+.fti-paper .fti-meta small{font-size:7.5pt}
+.fti-paper .fti-meta strong{font-size:10.5pt}
+.fti-paper .fti-meta span{font-size:8pt}
+.fti-paper .fti-hero{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:center;gap:2.5mm;min-width:0}
+.fti-paper .fti-hero>*{min-width:0;max-width:100%}
+.fti-paper .fti-hero.fti-no-photo,.fti-paper .fti-hero.fti-photo-stack{display:block}
+.fti-paper .fti-no-photo .fti-photos{display:none}
+.fti-paper .fti-photo-stack .fti-photos{margin-bottom:2mm;grid-template-columns:repeat(3,minmax(0,1fr))}
+.fti-paper .fti-photos figure{min-width:0;max-width:100%}
+.fti-paper .fti-photos .ft-annotation-stage img{width:100%;height:auto;max-height:none;object-fit:contain}
+.fti-paper .fti-photos figcaption{font-size:8pt;line-height:1.3;padding:.7mm}
+.fti-paper .fti-key-values th{width:38%;text-align:left}
+.fti-paper .fti-pair{grid-template-columns:repeat(2,minmax(0,1fr));gap:3mm;align-items:start;min-width:0}
+.fti-paper .fti-pair>*{min-width:0;max-width:100%}
+.fti-paper .fti-stack{display:block}
+.fti-paper .fti-pair .fti-key-values th{width:46%}
+.pf-pdf-overlay .fti-paper .fti-measures th:first-child{width:21%}
+.pf-pdf-overlay .fti-paper .fti-measures th:nth-child(2){width:7%}
+.pf-pdf-overlay .fti-paper .fti-measures :is(th,td){text-align:center;padding:1.5mm .55mm;font-size:9pt;line-height:1.3}
+.pf-pdf-overlay .fti-paper .fti-measures :is(th,td):first-child{text-align:left;padding-left:1.5mm}
+.pf-pdf-overlay .fti-paper .fti-many-sizes :is(th,td){font-size:8pt;padding:1.4mm .3mm}
+.pf-pdf-overlay .fti-paper .fti-many-sizes th:first-child{font-size:8.5pt;padding-left:1.2mm}
+.fti-paper .fti-measures+.fti-measures{margin-top:1.5mm}
+.fti-paper .fti-operations th:first-child{width:7%}
+.fti-paper .fti-operations th:nth-child(2){width:33%}
+.fti-paper .fti-operations th:nth-child(3){width:17%}
+.fti-paper .fti-operations th:nth-child(4){width:14%}
+.fti-paper .fti-operations :is(td,th):nth-child(4){text-align:center}
+.fti-paper .fti-operations tfoot th:first-child{width:auto;text-align:right}
+.fti-paper .fti-history td:first-child{white-space:nowrap!important}
+.fti-paper .fti-quality{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fti-paper .fti-quality>div{padding:2mm;overflow-wrap:anywhere}
+.fti-paper .fti-quality ul{padding-left:3.4mm}
+.fti-paper .fti-dna{grid-template-columns:minmax(0,1.65fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,.85fr)}
+.fti-paper .fti-dna>div{min-width:0;text-align:center;padding:2.5mm 1.5mm;overflow-wrap:anywhere}
+.fti-paper .fti-dna>div:first-child{text-align:left}
+.fti-paper .fti-dna strong{font-size:13pt}
+.fti-paper .fti-dna svg{width:24mm;max-width:100%;height:auto}
+.fti-paper .pf-pdf-footer{font-size:8pt;flex-wrap:wrap;gap:1mm 3mm}
+.fti-paper .pf-pdf-footer strong{font-size:8pt;overflow-wrap:anywhere}
+@media screen and (max-width:900px){
+ .pf-pdf-overlay .fti-paper{width:min(210mm,100%);transform:none;margin:0 auto;min-height:0;padding:clamp(12px,3vw,42px)}
+}
+@media screen and (max-width:620px){
+ .fti-paper .fti-hero,.fti-paper .fti-pair,.fti-paper .fti-quality{display:block}
+ .fti-paper .fti-meta{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .fti-paper .fti-dna{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .fti-paper .fti-hero .fti-photos{margin-bottom:2mm}
+}
+@media print{
+ .pf-pdf-overlay .fti-paper{page:fti-industrial;width:100%!important;max-width:100%!important;min-width:0!important;margin:0!important;padding:0!important;transform:none!important;zoom:1!important}
+ .fti-paper .fti-pair{break-inside:avoid;page-break-inside:avoid}
+ .fti-paper .fti-stack,.fti-paper .fti-photo-stack{break-inside:auto;page-break-inside:auto}
+ .fti-paper .fti-block{break-inside:auto;page-break-inside:auto}
+ .fti-paper .fti-block h2{break-after:avoid;page-break-after:avoid}
+ .fti-paper tr{break-inside:avoid;page-break-inside:avoid}
+ .fti-paper thead{display:table-header-group}
+ .fti-paper tfoot{display:table-row-group}
+ .fti-paper .fti-hero,.fti-paper .fti-dna{break-inside:avoid}
+ .fti-paper .fti-photo-stack{break-inside:auto}
+}
+@page fti-industrial{size:A4 portrait;margin:9mm 9mm;@top-left{content:none}@top-center{content:none}@top-right{content:none}@bottom-left{content:none}@bottom-right{content:"Página " counter(page) " de " counter(pages);font:8pt Arial;color:#637e90}}
