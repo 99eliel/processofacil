@@ -4,6 +4,7 @@ import { useSystem } from './system/SystemProvider'
 import TechnicalSheetsPage from './pages/TechnicalSheetsPage'
 import PopPage from './pages/PopPage'
 import LoadStudyPage from './pages/LoadStudyPage'
+import EmployeesPage from './pages/EmployeesPage'
 import { useLocation, useNavigate } from 'react-router-dom'
 import './pop.css'
 import { PROJECT_ROADMAP } from './domain/projectRoadmap'
@@ -29,7 +30,7 @@ export default function App() {
   const system = useSystem()
   const [toast, setToast] = useState('')
   const [helpOpen, setHelpOpen] = useState(false)
-  const [page, setPage] = useState<'home' | 'ficha' | 'pop' | 'carga'>('home')
+  const [page, setPage] = useState<'home' | 'ficha' | 'pop' | 'carga' | 'funcionarios'>('home')
   const [sheetVisited, setSheetVisited] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
@@ -38,8 +39,9 @@ export default function App() {
   const sheetRev = Number(sheetQuery.get('rev')??0)
   const sheetCompany = sheetQuery.get('empresa')??''
   const focusId = location.pathname.startsWith('/pop/') ? location.pathname.slice(5) : ''
-  useEffect(() => { if (location.pathname === '/pop' || location.pathname.startsWith('/pop/')) setPage('pop'); else if (location.pathname === '/carga') setPage('carga'); else if (location.pathname === '/ficha') { setSheetVisited(true); setPage('ficha') } else setPage('home') }, [location.pathname])
+  useEffect(() => { if (location.pathname === '/pop' || location.pathname.startsWith('/pop/')) setPage('pop'); else if (location.pathname === '/carga') setPage('carga'); else if (location.pathname === '/funcionarios') setPage('funcionarios'); else if (location.pathname === '/ficha') { setSheetVisited(true); setPage('ficha') } else setPage('home') }, [location.pathname])
   const openCapacity = () => { setPage('carga'); navigate('/carga'); window.scrollTo(0, 0) }
+  const openEmployees = () => { setPage('funcionarios'); navigate('/funcionarios'); window.scrollTo(0, 0) }
   const openPop = () => { setPage('pop'); navigate('/pop'); window.scrollTo(0, 0) }
   const openSheet = () => { setSheetVisited(true); setPage('ficha'); navigate('/ficha'); window.scrollTo(0, 0) }
   const openHome = () => { setPage('home'); navigate('/'); window.scrollTo(0, 0) }
@@ -93,13 +95,13 @@ export default function App() {
                 className={`pf-reference-item pf-reference-item-${stage.status}`}
                 title={stage.title + ' — ' + status}
                 aria-label={stage.title + ' — ' + status}
-                onClick={active ? (stage.id === 'pop' ? openPop : stage.id === 'carga' ? openCapacity : openSheet) : undefined}>
+                onClick={active ? (stage.id === 'pop' ? openPop : stage.id === 'carga' ? openCapacity : stage.id === 'funcionarios' ? openEmployees : openSheet) : undefined}>
                 <span className="pf-reference-circle" aria-hidden="true">{active ? <Check size={29} strokeWidth={3.5}/> : <Lock size={18} strokeWidth={2}/>}</span>
                 <span className="pf-reference-label">{stage.id === 'carga' ? 'Carga Máq. e M.O.' : stage.title}</span>
               </button>
             })}
           </nav>
-          <p className="pf-reference-note">Ficha Técnica <span>·</span> POP <span>·</span> Carga Máq. e M.O.</p>
+          <p className="pf-reference-note">Ficha Técnica <span>·</span> POP <span>·</span> Carga Máq. e M.O. <span>·</span> Funcionários</p>
         </section>}
         {sheetVisited && <div hidden={page !== 'ficha'} className="pf-sheet-module">
           <button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button>
@@ -109,7 +111,8 @@ export default function App() {
           </div>
           <TechnicalSheetsPage key={JSON.stringify([system.activeCompany?.id,sheetCode,sheetRev,sheetCompany])} notify={notify} initialProductCode={sheetCode} initialRevisionNumber={Number.isInteger(sheetRev)&&sheetRev>0?sheetRev:0} initialCompany={sheetCompany}/>
         </div>}
-        {page === 'carga' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><LoadStudyPage key={system.activeCompany?.id||'none'} notify={notify}/></>}
+        {page === 'carga' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><LoadStudyPage key={system.activeCompany?.id||'none'} notify={notify} onOpenEmployees={openEmployees}/></>}
+        {page === 'funcionarios' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><EmployeesPage key={system.activeCompany?.id||'none'} notify={notify}/></>}
         {page === 'pop' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><PopPage key={focusId || 'library'} notify={notify} focusId={focusId} onLinked={()=>setSheetVisited(false)}/></>}
       </main>
     </div>
@@ -124,7 +127,7 @@ export default function App() {
           <button type="button" onClick={() => setHelpOpen(false)} aria-label="Fechar ajuda"><X size={19}/></button>
         </div>
         <div className="pf-help-content">
-          <p>Ficha Técnica, POP e Carga Máquina e Mão de Obra são os módulos ativos nesta etapa. As demais funções serão reconstruídas posteriormente.</p>
+          <p>Ficha Técnica, POP, Funcionários e Carga Máquina e Mão de Obra são os módulos ativos nesta etapa. As demais funções serão reconstruídas posteriormente.</p>
           <ol>
             <li><strong>Criar:</strong> selecione um produto existente ou clique em Cadastrar novo produto. A primeira revisão será aberta automaticamente.</li>
             <li><strong>Preencher:</strong> informe materiais, medidas, dados de consumo, operações, fotos e instruções. Novos materiais podem ser cadastrados dentro da ficha.</li>
