@@ -12,7 +12,7 @@ export default function QuickCapacity({ops,plan,editable,change,onAdvanced,catal
  const row=r.rows.find(o=>o.id===selected)??r.rows[0]
  const active=b.workers.filter(w=>w.active)
  const update=(balance:LaborBalance)=>change({balance,people:balance.workers.filter(w=>w.active).length})
- const add=(name:string,id=crypto.randomUUID())=>{const n=name.trim();if(!n)return;if(b.workers.some(w=>w.name.trim().toLocaleLowerCase('pt-BR')===n.toLocaleLowerCase('pt-BR')||w.id===id)){setNotice('Este colaborador já está na equipe.');return}update({...b,workers:[...b.workers,{id,name:n,minutes:null,efficiency:null,skills:[],allSkills:false,active:true}]});setName('');setNotice('Colaborador adicionado. Marque as habilidades na operação correspondente.')}
+ const add=(name:string,id:string=crypto.randomUUID())=>{const n=name.trim();if(!n)return;if(b.workers.some(w=>w.name.trim().toLocaleLowerCase('pt-BR')===n.toLocaleLowerCase('pt-BR')||w.id===id)){setNotice('Este colaborador já está na equipe.');return}update({...b,workers:[...b.workers,{id,name:n,minutes:null,efficiency:null,skills:[],allSkills:false,active:true}]});setName('');setNotice('Colaborador adicionado. Marque as habilidades na operação correspondente.')}
  const editWorker=(id:string,p:Partial<BalanceWorker>)=>update({...b,workers:b.workers.map(w=>w.id===id?{...w,...p}:w)})
  const machinesMissing=calc.rows.filter(m=>m.available===null).length
  const machinesShort=calc.rows.filter(m=>m.available!==null&&m.available<m.rounded).length
