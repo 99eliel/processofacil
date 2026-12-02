@@ -2,7 +2,8 @@
 import type {CapacityPlan,CapacityReportSnapshot,calculateCapacity,studyTimes} from './capacityStudy'
 import type {analyzeLabor} from './laborBalance'
 type Input={company:string;plan:CapacityPlan;snapshot:CapacityReportSnapshot;legacy:boolean;calc:ReturnType<typeof calculateCapacity>;labor:ReturnType<typeof analyzeLabor>;studies:Record<string,ReturnType<typeof studyTimes>>}
-export const escapeReport=(v:unknown)=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!))
+const htmlEntities:Record<string,string>={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}
+export const escapeReport=(v:unknown)=>String(v??'—').replace(/[&<>"']/g,c=>htmlEntities[c]??c)
 const n=(v:number|null|undefined,d=2)=>v==null||!Number.isFinite(v)?'—':v.toLocaleString('pt-BR',{maximumFractionDigits:d})
 const integer=(v:number|null)=>v===null?null:Math.floor(v)
 const pct=(v:number|null)=>v===null?'—':n(v)+'%'
