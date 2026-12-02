@@ -1,7 +1,8 @@
+import type {LaborBalance} from './laborBalance'
 
 export type Sample={id:string;seconds:number;source:string}
 export type OperationStudy={samples:Sample[];filterPct:number;allowancePct:number;overrideMin:number|null;manual:boolean}
-export type CapacityPlan={id:string;productCode:string;revision:number;target:number;minutes:number;efficiency:number;days:number;people:number|null;machines:Record<string,number>;studies:Record<string,OperationStudy>;updatedAt:string;author:string}
+export type CapacityPlan={id:string;productCode:string;revision:number;target:number;minutes:number;efficiency:number;days:number;people:number|null;machines:Record<string,number>;studies:Record<string,OperationStudy>;balance?:LaborBalance;updatedAt:string;author:string}
 export type CapacityOperation={id:string;name:string;machine:string;standardMin:number|null;manual:boolean}
 export function emptyStudy():OperationStudy{return {samples:[],filterPct:25,allowancePct:25,overrideMin:null,manual:false}}
 export function studyTimes(samples:Sample[],filterPct:number,allowancePct:number){

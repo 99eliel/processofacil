@@ -1,0 +1,5 @@
+
+# Balanceamento por operação e colaborador
+O planejamento guarda equipe e atribuições na própria capacityPlans, por produto e revisão. É possível importar colaboradores ativos do cadastro legado, sem modificar aquele cadastro; habilidades e jornadas são locais ao planejamento. O treinamento usa equipe fictícia e não grava no Firebase.
+Carga de trabalho = tempo padrão × peças atribuídas. Capacidade individual = jornada × eficiência. Ocupação = carga / capacidade. Uma operação pode ser dividida entre várias pessoas, com peças inteiras; cada operação deve receber a meta total. O gráfico mostra carga planejada, não produção real.
+Sugestão automática substitui a distribuição somente mediante confirmação, prioriza operações com menos pessoas habilitadas e maiores tempos, respeita minutos disponíveis e quantidade conhecida de máquinas. Não otimiza globalmente nem agenda simultaneidade, precedência, troca de máquina ou tempos de setup. Pendências e sobrecarga manual são exibidas. Quantidade agregada de pessoas é sincronizada quando a equipe do planejamento é editada; jornadas individuais não substituem a fórmula agregada da aba de dimensionamento. Não inclui prêmio.
