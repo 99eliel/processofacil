@@ -1,12 +1,15 @@
 
-import {useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {collection,doc,runTransaction,serverTimestamp} from 'firebase/firestore'
-import {Plus,Search,Pencil,Save,Users} from 'lucide-react'
+import {Plus,Search,Pencil,Save,Users,X} from 'lucide-react'
 import {db} from '../firebase/config'
 import {useSystem} from '../system/SystemProvider'
 import {useTenantCollection} from '../hooks/useTenantCollection'
 import {skillKey,workerFromCatalog} from '../domain/laborBalance'
 import type {Collaborator} from '../domain/planningEngine'
+import type {TechnicalSheetSummary,Product} from '../domain/types'
+import {getTechnicalRevision} from '../firebase/technicalSheetRepository'
+import {employeeMachineOptions} from '../domain/employeeSkills'
 import '../capacity-study.css'
 
 type Form={id:string;nome:string;matricula:string;ativo:boolean;skills:string[];allSkills:boolean}
@@ -15,10 +18,20 @@ export default function EmployeesPage({notify}:{notify:(s:string)=>void}){
  const system=useSystem(),company=system.activeCompany?.id
  const editable=system.activeMembership.perfis.some(r=>['admin','pcp'].includes(r))
  const catalog=useTenantCollection<Collaborator>(company,'colaboradores','nome')
+ const sheets=useTenantCollection<TechnicalSheetSummary>(company,'fichas','produtoDescricao')
+ const products=useTenantCollection<Product>(company,'produtos','descricao')
  const [form,setForm]=useState<Form|null>(null),[search,setSearch]=useState(''),[filter,setFilter]=useState('ativos'),[skill,setSkill]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('')
+ const dialog=useRef<HTMLDialogElement>(null)
+ const [sheetMachines,setSheetMachines]=useState<string[]>([]),[machinesLoading,setMachinesLoading]=useState(false),[machineError,setMachineError]=useState(''),[machineSearch,setMachineSearch]=useState('')
+ const isOpen=form!==null
+ const revisionKey=JSON.stringify(sheets.items.filter(s=>products.items.some(p=>p.codigo===s.produtoCodigo&&!p.excluido&&p.status==='ativo')).flatMap(s=>[...new Set([s.revisaoVigente,s.revisaoRascunho].filter((n):n is number=>typeof n==='number'&&n>0))].map(n=>[s.produtoCodigo,n])))
+ useEffect(()=>{if(isOpen&&dialog.current&&!dialog.current.open)dialog.current.showModal()},[isOpen])
+ useEffect(()=>{if(!isOpen||!company)return;let live=true;setMachinesLoading(true);setMachineError('');setSheetMachines([]);const refs=JSON.parse(revisionKey) as [string,number][];void(async()=>{const names:string[]=[];let failed=0;for(let i=0;i<refs.length;i+=8){if(!live)return;const results=await Promise.allSettled(refs.slice(i,i+8).map(([code,rev])=>getTechnicalRevision(company,code,rev)));for(const r of results){if(r.status==='fulfilled'&&r.value){for(const o of r.value.operacoes??[]){if(o.maquina?.trim())names.push(o.maquina)}}else failed++}}if(live){setSheetMachines(names);setMachineError(failed?'Algumas fichas não puderam ser consultadas. As opções padrão continuam disponíveis.':'');setMachinesLoading(false)}})();return()=>{live=false}},[isOpen,company,revisionKey])
+ const close=()=>{if(!busy)setForm(null)}
  const patch=(p:Partial<Form>)=>setForm(f=>f?{...f,...p}:f)
- const open=(w?:Collaborator)=>{if(busy)return;setError('');setSkill('');if(!w){setForm(empty());return}const v=workerFromCatalog(w);setForm({id:w.id,nome:w.nome,matricula:w.matricula??'',ativo:w.ativo,skills:v.skills,allSkills:v.allSkills})}
- const known=[...new Set(['manual',...catalog.items.flatMap(w=>workerFromCatalog(w).skills),...(form?.skills??[])])].sort((a,b)=>a.localeCompare(b,'pt-BR'))
+ const open=(w?:Collaborator)=>{if(busy)return;setError('');setSkill('');setMachineSearch('');if(!w){setForm(empty());return}const v=workerFromCatalog(w);setForm({id:w.id,nome:w.nome,matricula:w.matricula??'',ativo:w.ativo,skills:v.skills,allSkills:v.allSkills})}
+ const known=employeeMachineOptions(sheetMachines,[...catalog.items.flatMap(w=>workerFromCatalog(w).skills),...(form?.skills??[])])
+ const filteredMachines=known.filter(m=>m.key.includes(skillKey(machineSearch)))
  const visible=catalog.items.filter(w=>(filter==='todos'||(filter==='ativos'?w.ativo:!w.ativo))&&[w.nome,w.matricula??'',...workerFromCatalog(w).skills].join(' ').toLocaleLowerCase('pt-BR').includes(search.trim().toLocaleLowerCase('pt-BR')))
  const addSkill=()=>{if(!form)return;const s=skillKey(skill);if(s&&s.length<=100){patch({skills:[...new Set([...form.skills,s])]});setSkill('')}}
  const save=async()=>{
@@ -44,14 +57,18 @@ export default function EmployeesPage({notify}:{notify:(s:string)=>void}){
  <div className="pf-ft-only-intro"><div><span className="pf-ft-only-stage">CADASTRO DE PRODUÇÃO</span><h1>Funcionários</h1><p>Cadastre uma vez e reutilize em todos os planejamentos da empresa.</p></div></div>
  <section className="panel"><div className="panel-head"><div><span className="section-kicker">EMPRESA ATUAL</span><h2>{system.activeCompany?.nomeFantasia||'Empresa principal'}</h2></div>{editable&&<button className="primary-button" disabled={busy} onClick={()=>open()}><Plus size={17}/> Novo funcionário</button>}</div>
  <div className="capacity-metrics"><div><small>Funcionários cadastrados</small><b>{catalog.items.length}</b></div><div><small>Ativos</small><b>{catalog.items.filter(w=>w.ativo).length}</b></div><div><small>Inativos</small><b>{catalog.items.filter(w=>!w.ativo).length}</b></div></div>
- <details><summary>Como usar este cadastro</summary><p>Crie o funcionário, informe as máquinas que ele sabe operar e salve. No módulo Carga Máquina e Mão de Obra, selecione as pessoas disponíveis para a peça. Use os mesmos nomes de máquina da Ficha Técnica; Manual representa atividades sem máquina. Desativar um funcionário impede novas seleções, mas preserva os planejamentos já salvos.</p></details>
+ <details><summary>Como usar este cadastro</summary><p>Crie o funcionário, informe as máquinas que ele sabe operar e salve. No módulo Carga Máquina e Mão de Obra, selecione as pessoas disponíveis para a peça. Marque as máquinas da lista. Os nomes utilizados nas fichas técnicas aparecem primeiro; as demais são sugestões de cadastro. Manual representa atividades sem máquina. Desativar um funcionário impede novas seleções, mas preserva os planejamentos já salvos.</p></details>
  {!editable&&<p className="helper-text">Apenas administrador e PCP podem editar o cadastro.</p>}</section>
  {(error||catalog.error)&&<p className="form-error" role="alert">{error||catalog.error}</p>}
- {form&&<section className="panel employee-form"><div className="panel-head"><h2>{form.id?'Editar funcionário':'Novo funcionário'}</h2><button className="secondary-button" disabled={busy} onClick={()=>setForm(null)}>Cancelar</button></div>
+ {form&&<dialog ref={dialog} className="employee-dialog" aria-labelledby="employee-dialog-title" onCancel={e=>{e.preventDefault();close()}}><section className="panel employee-form"><div className="employee-dialog-head"><div><span className="section-kicker">CADASTRO DE FUNCIONÁRIO</span><h2 id="employee-dialog-title">{form.id?'Editar funcionário':'Novo funcionário'}</h2></div><button type="button" className="secondary-button" aria-label="Fechar cadastro" disabled={busy} onClick={close}><X size={20}/></button></div>
  <div className="capacity-fields"><label><span>Nome completo *</span><input value={form.nome} maxLength={160} disabled={busy} onChange={e=>patch({nome:e.target.value})} placeholder="Nome do funcionário"/></label><label><span>Matrícula (opcional)</span><input value={form.matricula} maxLength={80} disabled={busy} onChange={e=>patch({matricula:e.target.value})}/></label><label><span>Situação</span><select value={form.ativo?'ativo':'inativo'} disabled={busy} onChange={e=>patch({ativo:e.target.value==='ativo'})}><option value="ativo">Ativo</option><option value="inativo">Inativo</option></select></label></div>
  <h3>Máquinas e habilidades</h3><label className="capacity-check"><input type="checkbox" checked={form.allSkills} disabled={busy} onChange={e=>patch({allSkills:e.target.checked})}/> Habilitado em todas as máquinas e operações</label>
- {!form.allSkills&&<><div className="labor-skills">{known.map(s=><label className="capacity-check" key={s}><input type="checkbox" checked={form.skills.includes(s)} disabled={busy} onChange={e=>patch({skills:e.target.checked?[...form.skills,s]:form.skills.filter(x=>x!==s)})}/>{s}</label>)}</div><div className="capacity-actions"><label><span>Adicionar máquina ou habilidade (nome da Ficha Técnica)</span><input value={skill} maxLength={100} disabled={busy} placeholder="Ex.: Overloque 5 fios" onChange={e=>setSkill(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addSkill()}}/></label><button className="secondary-button" disabled={busy||!skill.trim()} onClick={addSkill}>Adicionar habilidade</button></div></>}
- <p className="helper-text">Não informe CPF, endereço, dados de saúde ou outros dados sensíveis neste ambiente de testes.</p><div className="capacity-actions"><button className="primary-button" disabled={busy||!form.nome.trim()} onClick={()=>void save()}><Save size={16}/> {busy?'Salvando...':'Salvar funcionário'}</button></div></section>}
+ {!form.allSkills&&<><div className="employee-machine-toolbar"><label><span>Pesquisar máquinas</span><input value={machineSearch} onChange={e=>setMachineSearch(e.target.value)} placeholder="Ex.: reta"/></label><span>{form.skills.length} selecionada(s)</span></div>
+ {(machinesLoading||sheets.loading||products.loading)&&<p className="helper-text">Buscando máquinas das fichas técnicas...</p>}{(machineError||sheets.error||products.error)&&<p className="helper-text">{machineError||'Não foi possível carregar todas as fichas. Use a lista de sugestões.'}</p>}
+ <div className="employee-machine-grid">{filteredMachines.map(m=><label key={m.key} className={'employee-machine-option'+(form.skills.includes(m.key)?' selected':'')}><input type="checkbox" checked={form.skills.includes(m.key)} disabled={busy} onChange={e=>patch({skills:e.target.checked?[...new Set([...form.skills,m.key])]:form.skills.filter(x=>x!==m.key)})}/><span><strong>{m.label}</strong>{m.inSheet&&<small>Usada na ficha técnica</small>}</span></label>)}</div>
+ {!filteredMachines.length&&<p>Nenhuma máquina encontrada.</p>}
+ <details><summary>Adicionar outra máquina ou habilidade</summary><div className="capacity-actions"><label><span>Nome exato da máquina na Ficha Técnica</span><input value={skill} maxLength={100} disabled={busy} placeholder="Ex.: máquina especial" onChange={e=>setSkill(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addSkill()}}/></label><button className="secondary-button" disabled={busy||!skill.trim()} onClick={addSkill}>Adicionar</button></div></details></>}
+ <p className="helper-text">Não informe dados sensíveis neste ambiente de testes.</p>{error&&<p role="alert" className="form-error">{error}</p>}<div className="employee-dialog-footer"><button className="secondary-button" disabled={busy} onClick={close}>Cancelar</button><button className="primary-button" disabled={busy||!form.nome.trim()} onClick={()=>void save()}><Save size={16}/> {busy?'Salvando...':'Salvar funcionário'}</button></div></section></dialog>}
  <section className="panel"><div className="panel-head"><h2>Funcionários cadastrados</h2></div><div className="capacity-fields"><label><span>Buscar por nome, matrícula ou habilidade</span><div className="employee-search"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar..."/></div></label><label><span>Situação</span><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="ativos">Ativos</option><option value="inativos">Inativos</option><option value="todos">Todos</option></select></label></div>
  {catalog.loading?<p>Carregando cadastro...</p>:!visible.length?<p>Nenhum funcionário encontrado.</p>:<div className="employee-list">{visible.map(w=>{const v=workerFromCatalog(w);return <article key={w.id} className="employee-card"><Users size={21}/><div><strong>{w.nome}</strong><small>{w.matricula?'Matrícula: '+w.matricula+' · ':''}{w.ativo?'Ativo':'Inativo'}</small><p>{v.allSkills?'Todas as máquinas e operações':v.skills.length?v.skills.join(' · '):'Habilidades não cadastradas'}</p></div>{editable&&<button className="secondary-button" disabled={busy} onClick={()=>open(w)}><Pencil size={15}/> Editar</button>}</article>})}</div>}</section>
  </div>
