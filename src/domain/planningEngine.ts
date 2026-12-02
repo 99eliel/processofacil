@@ -34,6 +34,8 @@ export type Collaborator = {
   matricula?: string
   equipeId: string
   ativo: boolean
+  habilidadesCapacidade?: string[]
+  todasHabilidadesCapacidade?: boolean
 }
 export type ResourceUnavailability = {
   id: string

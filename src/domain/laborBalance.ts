@@ -66,3 +66,18 @@ export function setLaborQuantity(b:LaborBalance,operationId:string,workerId:stri
  const existing=b.allocations.find(a=>a.operationId===operationId&&a.workerId===workerId)
  return {...b,allocations:[...b.allocations.filter(a=>a.operationId!==operationId||a.workerId!==workerId),...(quantity>0?[{id:existing?.id??operationId+'::'+workerId,operationId,workerId,quantity}]:[])]}
 }
+
+export type LaborCatalogWorker={id:string;nome:string;ativo:boolean;habilidadesCapacidade?:string[];todasHabilidadesCapacidade?:boolean}
+export function workerFromCatalog(w:LaborCatalogWorker):BalanceWorker{
+ return {id:w.id,name:w.nome,minutes:null,efficiency:null,skills:Array.isArray(w.habilidadesCapacidade)?[...new Set(w.habilidadesCapacidade.filter(s=>typeof s==='string').map(skillKey).filter(Boolean))]:[],allSkills:w.todasHabilidadesCapacidade===true,active:w.ativo===true}
+}
+export function automaticLaborResult(ops:CapacityOperation[],b:LaborBalance,c:BalanceContext){
+ const allocations=suggestLabor(ops,b,c)
+ const result=analyzeLabor(ops,{...b,allocations},c)
+ const noSkill=ops.filter(validTime).filter(o=>!b.workers.some(w=>w.active&&workerMinutes(w,c)>0&&hasSkill(w,o)))
+ const blockedMachines=ops.filter(validTime).filter(o=>!o.manual&&c.machines[operationSkill(o)]===0)
+ const invalid=ops.filter(o=>!validTime(o))
+ const reasons=[noSkill.length?noSkill.length+' operação(ões) sem funcionário habilitado: '+noSkill.map(o=>o.name).join(', '):'',blockedMachines.length?blockedMachines.length+' operação(ões) com máquina indisponível.':'',invalid.length?invalid.length+' operação(ões) sem tempo ou equipamento válido.':''].filter(Boolean)
+ const message=allocations.length?'Distribuição aplicada: '+(ops.length-result.incomplete)+' de '+ops.length+' operações completas; '+result.incomplete+' pendente(s). '+(result.incomplete?'Confira habilidades, jornada e máquinas disponíveis.':'Confira o gráfico e salve o planejamento.'):'Nenhuma atribuição possível. Confira as habilidades, a jornada e as máquinas disponíveis. A distribuição anterior foi preservada.'
+ return {allocations,result,noSkill,blockedMachines,invalid,message:[message,...reasons].join(' ')}
+}
