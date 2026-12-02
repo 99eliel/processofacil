@@ -59,3 +59,10 @@ export function suggestLabor(ops:CapacityOperation[],b:LaborBalance,c:BalanceCon
  return out
 }
 export function demoWorkers(count:number):BalanceWorker[]{return Array.from({length:Math.min(100,Math.max(0,Math.floor(count)))},(_,i)=>({id:'demo-'+(i+1),name:'Operador '+(i+1),minutes:null,efficiency:null,skills:[],allSkills:true,active:true}))}
+
+/** Sets an absolute quantity for one person/operation, preserving all other tasks. */
+export function setLaborQuantity(b:LaborBalance,operationId:string,workerId:string,quantity:number):LaborBalance{
+ if(!Number.isSafeInteger(quantity)||quantity<0||!b.workers.some(w=>w.id===workerId))return b
+ const existing=b.allocations.find(a=>a.operationId===operationId&&a.workerId===workerId)
+ return {...b,allocations:[...b.allocations.filter(a=>a.operationId!==operationId||a.workerId!==workerId),...(quantity>0?[{id:existing?.id??operationId+'::'+workerId,operationId,workerId,quantity}]:[])]}
+}
