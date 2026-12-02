@@ -1,0 +1,2 @@
+# Uso guiado
+Etapas: Planejamento → Tempos → Máquinas → Mão de obra → Equipe → Balanceamento → Resultado. Cada etapa tem ajuda expansível, exemplo e orientação. Os cálculos e dados persistidos permanecem os mesmos. As tabelas técnicas ficam disponíveis em detalhes. O ambiente de treinamento também inclui ajuda contextual. A quantidade manual de pessoas fica bloqueada quando existe equipe cadastrada, para reduzir divergências.
