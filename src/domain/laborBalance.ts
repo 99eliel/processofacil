@@ -39,24 +39,63 @@ export function analyzeLabor(ops:CapacityOperation[],b:LaborBalance,c:BalanceCon
 }
 // Greedy suggestion: scarce skills first, then largest workload. Allocates whole pieces only;
 // never exceeds worker time or pooled machine time when availability is known.
-export function suggestLabor(ops:CapacityOperation[],b:LaborBalance,c:BalanceContext):LaborAllocation[]{
+export type BalanceStrategy='equilibrar'|'concentrar'|'produtividade'
+export const BALANCE_STRATEGIES:Record<BalanceStrategy,{label:string;description:string}>={equilibrar:{label:'Equilibrar equipe',description:'Aproxima os percentuais de ocupação, respeitando habilidades e jornadas.'},concentrar:{label:'Concentrar operações',description:'Procura atribuir cada operação inteira a uma pessoa, reduzindo divisões quando possível.'},produtividade:{label:'Priorizar produtividade',description:'Prioriza uma quantidade comum entre todas as operações para reduzir pendências no fluxo, até a meta diária.'}}
+function greedyLabor(ops:CapacityOperation[],b:LaborBalance,c:BalanceContext,concentrate=false,initial:LaborAllocation[]=[]):LaborAllocation[]{
  const workers=b.workers.filter(w=>w.active&&workerMinutes(w,c)>0)
  const remaining=new Map(workers.map(w=>[w.id,workerMinutes(w,c)]))
  const machineRemaining=new Map(Object.entries(c.machines).map(([k,n])=>[k,Math.max(0,n*c.minutes*c.efficiency/100)]))
  const ordered=ops.filter(validTime).sort((a,b)=>workers.filter(w=>hasSkill(w,a)).length-workers.filter(w=>hasSkill(w,b)).length||b.standardMin!-a.standardMin!)
- const out:LaborAllocation[]=[]
- for(const o of ordered){let left=Math.floor(c.target);const t=o.standardMin!,key=operationSkill(o)
-  const eligible=workers.filter(w=>hasSkill(w,o)).sort((a,b)=>(remaining.get(b.id)??0)-(remaining.get(a.id)??0))
+ const out=initial.map(a=>({...a}))
+ const quantities=new Map<string,number>()
+ for(const a of initial){const o=ops.find(o=>o.id===a.operationId);if(!o||!validTime(o))continue;const time=a.quantity*o.standardMin!,key=operationSkill(o);remaining.set(a.workerId,(remaining.get(a.workerId)??0)-time);if(!o.manual&&machineRemaining.has(key))machineRemaining.set(key,machineRemaining.get(key)!-time);quantities.set(o.id,(quantities.get(o.id)??0)+a.quantity)}
+ for(const o of ordered){let left=Math.max(0,Math.floor(c.target)-(quantities.get(o.id)??0));const t=o.standardMin!,key=operationSkill(o)
+  const eligible=workers.filter(w=>hasSkill(w,o)).sort((a,b)=>{const ra=remaining.get(a.id)??0,rb=remaining.get(b.id)??0;if(concentrate){const fitsA=ra+1e-8>=left*t,fitsB=rb+1e-8>=left*t;if(fitsA!==fitsB)return fitsA?-1:1;if(fitsA&&fitsB)return ra-rb}return rb-ra})
   for(const w of eligible){const time=remaining.get(w.id)??0,machine=o.manual?Infinity:machineRemaining.get(key)??Infinity
    const quantity=Math.min(left,Math.floor((time+1e-8)/t),Math.floor((machine+1e-8)/t))
    if(quantity<=0)continue
-   out.push({id:o.id+'::'+w.id,operationId:o.id,workerId:w.id,quantity})
+   const existing=out.find(a=>a.operationId===o.id&&a.workerId===w.id)
+   if(existing)existing.quantity+=quantity;else out.push({id:o.id+'::'+w.id,operationId:o.id,workerId:w.id,quantity})
    remaining.set(w.id,time-quantity*t)
    if(!o.manual&&machineRemaining.has(key))machineRemaining.set(key,machine-quantity*t)
    left-=quantity;if(left<=0)break
   }
  }
- return improveLaborDistribution(ops,workers,c,out)
+ return out
+}
+
+export function suggestLabor(ops:CapacityOperation[],b:LaborBalance,c:BalanceContext,strategy:BalanceStrategy='equilibrar'):LaborAllocation[]{
+ const workers=b.workers.filter(w=>w.active&&workerMinutes(w,c)>0)
+ const base=greedyLabor(ops,b,c,strategy==='concentrar')
+ if(strategy==='concentrar')return base
+ if(strategy==='equilibrar')return improveLaborDistribution(ops,workers,c,base)
+ // Seek a shared feasible quantity across every operation, then use remaining capacity
+ // for pending work. Compare with the original greedy candidate; this is a heuristic.
+ const valid=ops.filter(validTime)
+ if(!valid.length||valid.length!==ops.length||!workers.length)return base
+ const minCovered=(a:LaborAllocation[])=>{const counts=new Map<string,number>();for(const x of a)counts.set(x.operationId,(counts.get(x.operationId)??0)+x.quantity);return Math.min(...valid.map(o=>counts.get(o.id)??0))}
+ const target=Math.max(0,Math.floor(c.target));if(minCovered(base)>=target)return base
+ let lo=0,hi=target,common:LaborAllocation[]=[]
+ for(let i=0;i<24&&lo<=hi;i++){const mid=Math.floor((lo+hi)/2);const candidate=greedyLabor(ops,b,{...c,target:mid});if(minCovered(candidate)>=mid){common=candidate;lo=mid+1}else hi=mid-1}
+ const expanded=greedyLabor(ops,b,c,false,common)
+ const score=(a:LaborAllocation[])=>{const r=analyzeLabor(ops,{...b,allocations:a},c);return [minCovered(a),-r.incomplete,r.coverage]}
+ const better=(a:number[],b:number[])=>{for(let i=0;i<a.length;i++){if(Math.abs(a[i]-b[i])>1e-8)return a[i]>b[i]}return false}
+ return better(score(expanded),score(base))?expanded:base
+}
+
+/** Optimize only the saved/manual distribution. Reject invalid or overloaded inputs;
+ * do not silently discard tasks or change per-operation quantities. */
+export function optimizeLabor(ops:CapacityOperation[],b:LaborBalance,c:BalanceContext){
+ const before=analyzeLabor(ops,b,c)
+ const unique=new Set(b.allocations.map(a=>JSON.stringify([a.operationId,a.workerId])))
+ if(!b.allocations.length||before.invalid||before.issues.length||before.overloaded||before.excess||before.machines.some(m=>m.over)||unique.size!==b.allocations.length||b.allocations.some(a=>!Number.isSafeInteger(a.quantity)||a.quantity<=0))return {allocations:b.allocations,changed:false,message:'Não foi possível otimizar esta distribuição. Corrija atribuições inválidas, excesso, sobrecarga ou máquinas insuficientes; ou use Balancear automaticamente.'}
+ const workers=b.workers.filter(w=>w.active&&workerMinutes(w,c)>0)
+ const allocations=improveLaborDistribution(ops,workers,c,b.allocations)
+ const after=analyzeLabor(ops,{...b,allocations},c)
+ const objective=(r:ReturnType<typeof analyzeLabor>)=>r.workers.reduce((sum,w)=>sum+(w.capacity>0?w.load*w.load/w.capacity:0),0)
+ const changed=objective(before)-objective(after)>1e-8
+ if(!changed||after.issues.length||after.overloaded||after.excess||after.machines.some(m=>m.over)||before.rows.some((o,i)=>Math.abs(o.assigned-after.rows[i].assigned)>1e-6))return {allocations:b.allocations,changed:false,message:'Nenhuma redistribuição melhor encontrada dentro das habilidades e jornadas. O planejamento foi preservado.'}
+ return {allocations,changed:true,message:'Balanceamento otimizado. As quantidades de cada operação foram preservadas e a ocupação da equipe ficou mais equilibrada. Confira e salve.'}
 }
 
 /** Improve relative occupancy after covering the work. Every move preserves
@@ -124,13 +163,13 @@ export type LaborCatalogWorker={id:string;nome:string;ativo:boolean;habilidadesC
 export function workerFromCatalog(w:LaborCatalogWorker):BalanceWorker{
  return {id:w.id,name:w.nome,minutes:null,efficiency:null,skills:Array.isArray(w.habilidadesCapacidade)?[...new Set(w.habilidadesCapacidade.filter(s=>typeof s==='string').map(skillKey).filter(Boolean))]:[],allSkills:w.todasHabilidadesCapacidade===true,active:w.ativo===true}
 }
-export function automaticLaborResult(ops:CapacityOperation[],b:LaborBalance,c:BalanceContext){
- const allocations=suggestLabor(ops,b,c)
+export function automaticLaborResult(ops:CapacityOperation[],b:LaborBalance,c:BalanceContext,strategy:BalanceStrategy='equilibrar'){
+ const allocations=suggestLabor(ops,b,c,strategy)
  const result=analyzeLabor(ops,{...b,allocations},c)
  const noSkill=ops.filter(validTime).filter(o=>!b.workers.some(w=>w.active&&workerMinutes(w,c)>0&&hasSkill(w,o)))
  const blockedMachines=ops.filter(validTime).filter(o=>!o.manual&&c.machines[operationSkill(o)]===0)
  const invalid=ops.filter(o=>!validTime(o))
  const reasons=[noSkill.length?noSkill.length+' operação(ões) sem funcionário habilitado: '+noSkill.map(o=>o.name).join(', '):'',blockedMachines.length?blockedMachines.length+' operação(ões) com máquina indisponível.':'',invalid.length?invalid.length+' operação(ões) sem tempo ou equipamento válido.':''].filter(Boolean)
- const message=allocations.length?'Distribuição aplicada: '+(ops.length-result.incomplete)+' de '+ops.length+' operações completas; '+result.incomplete+' pendente(s). '+(result.incomplete?'Confira habilidades, jornada e máquinas disponíveis.':'A carga foi redistribuída para aproximar as ocupações dentro das habilidades e jornadas. Confira o gráfico e salve o planejamento.'):'Nenhuma atribuição possível. Confira as habilidades, a jornada e as máquinas disponíveis. A distribuição anterior foi preservada.'
+ const message=allocations.length?'Distribuição aplicada: '+(ops.length-result.incomplete)+' de '+ops.length+' operações completas; '+result.incomplete+' pendente(s). '+(result.incomplete?'Confira habilidades, jornada e máquinas disponíveis.':BALANCE_STRATEGIES[strategy].label+': distribuição concluída. Confira o gráfico e salve o planejamento.'):'Nenhuma atribuição possível. Confira as habilidades, a jornada e as máquinas disponíveis. A distribuição anterior foi preservada.'
  return {allocations,result,noSkill,blockedMachines,invalid,message:[message,...reasons].join(' ')}
 }

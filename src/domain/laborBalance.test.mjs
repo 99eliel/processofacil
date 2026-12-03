@@ -1,7 +1,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {analyzeLabor,suggestLabor,demoWorkers,setLaborQuantity,automaticLaborResult,workerFromCatalog} from './laborBalance.ts'
+import {analyzeLabor,suggestLabor,demoWorkers,setLaborQuantity,automaticLaborResult,workerFromCatalog,optimizeLabor} from './laborBalance.ts'
 const ctx={target:100,minutes:480,efficiency:100,machines:{reta:2,overloque:1}}
 const ops=[{id:'a',name:'Reta',machine:'Reta',standardMin:5,manual:false},{id:'b',name:'Unir',machine:'Overloque',standardMin:3,manual:false},{id:'c',name:'Revisar',machine:'Manual',standardMin:2,manual:true}]
 test('divisão entre operadores respeita jornada e equipamentos',()=>{
@@ -72,4 +72,30 @@ test('equilibra percentuais e não minutos quando as jornadas são diferentes',(
  const r=analyzeLabor(o,b,c)
  assert.equal(r.incomplete,0);assert.equal(r.workers[0].load,200);assert.equal(r.workers[1].load,100)
  assert.ok(Math.abs(r.workers[0].occupancy-r.workers[1].occupancy)<1e-8)
+})
+
+test('otimiza distribuição existente sem mudar meta, peças ou carga de máquina',()=>{
+ const o=[['10','Fechar ombros','Overloque 5 fios',.25],['20','Aplicar gola','Galoneira',.65],['30','Fechar mangas','Overloque 5 fios',.4],['40','Pregar mangas','Overloque 5 fios',.5],['50','Fazer bainha','Galoneira',.7],['60','Aplicar botões','Botoneira',.35]].map(([id,name,machine,standardMin])=>({id,name,machine,standardMin,manual:false}))
+ const c={target:340,minutes:510,efficiency:85,machines:{'overloque 5 fios':1,galoneira:2,botoneira:1}}
+ const workers=demoWorkers(3).map((w,i)=>({...w,allSkills:false,skills:i===1?['galoneira']:['galoneira','overloque 5 fios','botoneira']}))
+ const allocations=[['10',0,340],['20',1,300],['20',0,40],['30',2,340],['40',0,340],['50',1,340],['60',2,340]].map(([operationId,i,quantity],j)=>({id:String(j),operationId,workerId:workers[i].id,quantity}))
+ const b={workers,allocations},before=analyzeLabor(o,b,c),out=optimizeLabor(o,b,c),after=analyzeLabor(o,{workers,allocations:out.allocations},c)
+ assert.equal(out.changed,true);assert.equal(after.incomplete,0);assert.equal(after.issues.length,0);assert.equal(after.overloaded,0)
+ assert.deepEqual(after.rows.map(r=>r.assigned),before.rows.map(r=>r.assigned))
+ assert.ok(after.machines.every(m=>!m.over))
+ assert.ok(Math.max(...after.workers.map(w=>w.occupancy))-Math.min(...after.workers.map(w=>w.occupancy))<1)
+ assert.equal(optimizeLabor(o,{workers,allocations:[...allocations,{id:'bad',operationId:'10',workerId:workers[1].id,quantity:1}]},c).changed,false)
+})
+test('concentrar evita dividir operação quando existe capacidade individual',()=>{
+ const o=[{id:'a',name:'Manual',machine:'Manual',standardMin:1,manual:true}]
+ const c={target:300,minutes:480,efficiency:100,machines:{}}
+ const b={workers:demoWorkers(2),allocations:[]}
+ assert.equal(suggestLabor(o,b,c,'concentrar').length,1)
+ assert.equal(suggestLabor(o,b,c,'equilibrar').length,2)
+})
+test('priorizar produtividade distribui trabalho por todas as etapas quando meta não cabe',()=>{
+ const o=[{id:'a',name:'A',machine:'Manual',standardMin:1,manual:true},{id:'b',name:'B',machine:'Manual',standardMin:1,manual:true}]
+ const c={target:100,minutes:100,efficiency:100,machines:{}},b={workers:demoWorkers(1),allocations:[]}
+ const a=suggestLabor(o,b,c,'produtividade'),r=analyzeLabor(o,{...b,allocations:a},c)
+ assert.deepEqual(r.rows.map(x=>x.assigned),[50,50]);assert.equal(r.overloaded,0)
 })
