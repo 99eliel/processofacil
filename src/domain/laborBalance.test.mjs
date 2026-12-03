@@ -9,7 +9,7 @@ test('divisão entre operadores respeita jornada e equipamentos',()=>{
  b.allocations=suggestLabor(ops,b,ctx)
  const r=analyzeLabor(ops,b,ctx)
  assert.equal(r.incomplete,0);assert.equal(r.overloaded,0);assert.equal(r.coverage,100)
- assert.equal(r.rows[0].allocations.length,2)
+ assert.ok(r.rows[0].allocations.length>=2)
  assert.equal(r.totalLoad,1000)
 })
 test('máquina insuficiente e habilidade restrita deixam pendências',()=>{
@@ -48,4 +48,28 @@ test('saved worker restores skills without making assumptions about unregistered
  assert.deepEqual(w.skills,['reta','manual']);assert.equal(w.allSkills,false);assert.equal(w.active,true)
  const old=workerFromCatalog({id:'old',nome:'Ana',ativo:true})
  assert.deepEqual(old.skills,[]);assert.equal(old.allSkills,false)
+})
+
+test('polo de 340 peças: equilíbrio da carga sem perder cobertura ou exceder recursos',()=>{
+ const polo=[['10','Fechar ombros','Overloque 5 fios',.25],['20','Aplicar gola','Galoneira',.65],['30','Fechar mangas','Overloque 5 fios',.4],['40','Pregar mangas','Overloque 5 fios',.5],['50','Fazer bainha','Galoneira',.7],['60','Aplicar botões','Botoneira',.35]].map(([id,name,machine,standardMin])=>({id,name,machine,standardMin,manual:false}))
+ const c={target:340,minutes:510,efficiency:85,machines:{'overloque 5 fios':1,galoneira:2,botoneira:1}}
+ const workers=demoWorkers(3).map((w,i)=>({...w,allSkills:false,skills:i===1?['galoneira']:['galoneira','overloque 5 fios','botoneira']}))
+ const b={workers,allocations:[]};b.allocations=suggestLabor(polo,b,c)
+ const r=analyzeLabor(polo,b,c)
+ assert.equal(r.incomplete,0);assert.equal(r.excess,0);assert.equal(r.overloaded,0);assert.equal(r.issues.length,0)
+ assert.ok(r.machines.every(m=>!m.over))
+ assert.ok(b.allocations.every(a=>Number.isInteger(a.quantity)&&a.quantity>0))
+ assert.ok(r.rows.every(o=>o.assigned===340))
+ const occ=r.workers.map(w=>w.occupancy)
+ assert.ok(Math.max(...occ)-Math.min(...occ)<1,JSON.stringify(occ))
+ assert.ok(Math.abs(r.totalLoad-969)<1e-8)
+})
+test('equilibra percentuais e não minutos quando as jornadas são diferentes',()=>{
+ const o=[{id:'a',name:'Manual',machine:'Manual',standardMin:1,manual:true}]
+ const c={target:300,minutes:480,efficiency:100,machines:{}}
+ const workers=demoWorkers(2).map((w,i)=>({...w,minutes:i?240:480}))
+ const b={workers,allocations:[]};b.allocations=suggestLabor(o,b,c)
+ const r=analyzeLabor(o,b,c)
+ assert.equal(r.incomplete,0);assert.equal(r.workers[0].load,200);assert.equal(r.workers[1].load,100)
+ assert.ok(Math.abs(r.workers[0].occupancy-r.workers[1].occupancy)<1e-8)
 })

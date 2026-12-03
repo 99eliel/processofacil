@@ -56,7 +56,60 @@ export function suggestLabor(ops:CapacityOperation[],b:LaborBalance,c:BalanceCon
    left-=quantity;if(left<=0)break
   }
  }
- return out
+ return improveLaborDistribution(ops,workers,c,out)
+}
+
+/** Improve relative occupancy after covering the work. Every move preserves
+ * the operation's total quantity and machine workload, and respects skills,
+ * individual effective capacity and whole pieces. Bounded local search;
+ * not a proof of optimality or a time-slot scheduling algorithm. */
+function improveLaborDistribution(ops:CapacityOperation[],workers:BalanceWorker[],c:BalanceContext,initial:LaborAllocation[]):LaborAllocation[]{
+ if(workers.length<2||!initial.length)return initial
+ const capacity=new Map(workers.map(w=>[w.id,workerMinutes(w,c)]))
+ const load=new Map(workers.map(w=>[w.id,0]))
+ const operations=new Map(ops.filter(validTime).map(o=>[o.id,o]))
+ const assigned=new Map<string,Map<string,LaborAllocation>>()
+ for(const a of initial){const o=operations.get(a.operationId);if(!o)continue;const group=assigned.get(a.operationId)??new Map<string,LaborAllocation>();group.set(a.workerId,{...a});assigned.set(a.operationId,group);load.set(a.workerId,(load.get(a.workerId)??0)+a.quantity*o.standardMin!)}
+ const eligible=new Map([...operations].map(([id,o])=>[id,workers.filter(w=>hasSkill(w,o))]))
+ // Weighted squared occupancy (sum load² / capacity) decreases with each move.
+ // The analytic best transfer is rounded to whole pieces and capped by free time.
+ // Limit both candidate evaluations and moves to keep interactive plans responsive.
+ let budget=300000
+ const moves=Math.min(600,Math.max(20,workers.length*ops.length*2))
+ for(let iteration=0;iteration<moves&&budget>0;iteration++){
+  let best:{group:Map<string,LaborAllocation>;from:LaborAllocation;to:BalanceWorker;q:number;gain:number;t:number}|null=null
+  for(const [opId,group] of assigned){
+   if(budget<=0)break
+   const t=operations.get(opId)!.standardMin!
+   for(const from of group.values()){
+    if(budget<=0)break
+    const a=load.get(from.workerId)!,ca=capacity.get(from.workerId)!
+    for(const to of eligible.get(opId)??[]){
+     if(budget--<=0)break
+     if(to.id===from.workerId)continue
+     const b=load.get(to.id)!,cb=capacity.get(to.id)!
+     const gap=a/ca-b/cb
+     if(gap<=0)continue
+     const max=Math.min(from.quantity,Math.floor((cb-b+1e-8)/t))
+     if(max<1)continue
+     const ideal=gap/(t*(1/ca+1/cb))
+     for(const q of new Set([Math.min(max,Math.floor(ideal)),Math.min(max,Math.ceil(ideal))])){
+      if(q<1)continue
+      const x=q*t,gain=2*x*gap-x*x*(1/ca+1/cb)
+      if(gain>1e-9&&(!best||gain>best.gain+1e-9))best={group,from,to,q,gain,t}
+     }
+    }
+   }
+  }
+  if(!best)break
+  const {group,from,to,q,t}=best
+  const current=group.get(to.id)
+  if(from.quantity===q)group.delete(from.workerId);else group.set(from.workerId,{...from,quantity:from.quantity-q})
+  group.set(to.id,{id:current?.id??from.operationId+'::'+to.id,operationId:from.operationId,workerId:to.id,quantity:(current?.quantity??0)+q})
+  load.set(from.workerId,load.get(from.workerId)!-q*t)
+  load.set(to.id,load.get(to.id)!+q*t)
+ }
+ return [...assigned.values()].flatMap(g=>[...g.values()])
 }
 export function demoWorkers(count:number):BalanceWorker[]{return Array.from({length:Math.min(100,Math.max(0,Math.floor(count)))},(_,i)=>({id:'demo-'+(i+1),name:'Operador '+(i+1),minutes:null,efficiency:null,skills:[],allSkills:true,active:true}))}
 
@@ -78,6 +131,6 @@ export function automaticLaborResult(ops:CapacityOperation[],b:LaborBalance,c:Ba
  const blockedMachines=ops.filter(validTime).filter(o=>!o.manual&&c.machines[operationSkill(o)]===0)
  const invalid=ops.filter(o=>!validTime(o))
  const reasons=[noSkill.length?noSkill.length+' operação(ões) sem funcionário habilitado: '+noSkill.map(o=>o.name).join(', '):'',blockedMachines.length?blockedMachines.length+' operação(ões) com máquina indisponível.':'',invalid.length?invalid.length+' operação(ões) sem tempo ou equipamento válido.':''].filter(Boolean)
- const message=allocations.length?'Distribuição aplicada: '+(ops.length-result.incomplete)+' de '+ops.length+' operações completas; '+result.incomplete+' pendente(s). '+(result.incomplete?'Confira habilidades, jornada e máquinas disponíveis.':'Confira o gráfico e salve o planejamento.'):'Nenhuma atribuição possível. Confira as habilidades, a jornada e as máquinas disponíveis. A distribuição anterior foi preservada.'
+ const message=allocations.length?'Distribuição aplicada: '+(ops.length-result.incomplete)+' de '+ops.length+' operações completas; '+result.incomplete+' pendente(s). '+(result.incomplete?'Confira habilidades, jornada e máquinas disponíveis.':'A carga foi redistribuída para aproximar as ocupações dentro das habilidades e jornadas. Confira o gráfico e salve o planejamento.'):'Nenhuma atribuição possível. Confira as habilidades, a jornada e as máquinas disponíveis. A distribuição anterior foi preservada.'
  return {allocations,result,noSkill,blockedMachines,invalid,message:[message,...reasons].join(' ')}
 }
