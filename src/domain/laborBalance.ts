@@ -3,15 +3,16 @@ import type {CapacityOperation} from './capacityStudy'
 export type BalanceWorker={id:string;name:string;minutes:number|null;efficiency:number|null;skills:string[];allSkills:boolean;active:boolean}
 export type LaborAllocation={id:string;operationId:string;workerId:string;quantity:number}
 export type LaborBalance={workers:BalanceWorker[];allocations:LaborAllocation[]}
-export type BalanceContext={target:number;minutes:number;efficiency:number;machines:Record<string,number>;occupancyLimit?:number}
+export type BalanceContext={target:number;minutes:number;efficiency:number;machines:Record<string,number>;occupancyLimit?:number;occupancyMinimum?:number}
 export const emptyLaborBalance=():LaborBalance=>({workers:[],allocations:[]})
 export const skillKey=(s:string)=>s.trim().toLocaleLowerCase('pt-BR')
 export const operationSkill=(o:CapacityOperation)=>o.manual?'manual':skillKey(o.machine)
 export const hasSkill=(w:BalanceWorker,o:CapacityOperation)=>w.allSkills||w.skills.includes(operationSkill(o))
 export const workerMinutes=(w:BalanceWorker,c:BalanceContext)=>Math.max(0,(w.minutes??c.minutes)*(w.efficiency??c.efficiency)/100)
 // Old saved reports without occupancyLimit retain their historical effective-time basis.
-export const occupationLimit=(c:BalanceContext)=>c.occupancyLimit??100
-export const workerDayMinutes=(w:BalanceWorker,c:BalanceContext)=>c.occupancyLimit===undefined?workerMinutes(w,c):Math.max(0,w.minutes??c.minutes)
+export const occupationLimit=(c:BalanceContext)=>c.occupancyMinimum===undefined?(c.occupancyLimit??100):100
+export const occupationMinimum=(c:BalanceContext)=>c.occupancyMinimum===undefined?null:95
+export const workerDayMinutes=(w:BalanceWorker,c:BalanceContext)=>c.occupancyLimit===undefined&&c.occupancyMinimum===undefined?workerMinutes(w,c):Math.max(0,w.minutes??c.minutes)
 export const workerLimitMinutes=(w:BalanceWorker,c:BalanceContext)=>workerDayMinutes(w,c)*occupationLimit(c)/100
 const validTime=(o:CapacityOperation)=>o.standardMin!==null&&Number.isFinite(o.standardMin)&&o.standardMin>0&&!!operationSkill(o)
 const positive=(n:number)=>Number.isFinite(n)&&n>0
@@ -39,7 +40,12 @@ export function analyzeLabor(ops:CapacityOperation[],b:LaborBalance,c:BalanceCon
  const invalid=rows.filter(o=>!validTime(o)).length
  const incomplete=operationRows.filter(o=>o.missing>1e-5).length
  const overloaded=workers.filter(w=>w.load>w.limitMinutes+1e-6).length
- return {workers,rows:operationRows,machines:machineRows,issues,totalLoad,available,nominalAvailable,limitAvailable,occupancyLimit:occupationLimit(c),invalid,incomplete,overloaded,excess:operationRows.filter(o=>o.excess>1e-5).length,coverage:totalLoad>0?100*operationRows.reduce((s,o)=>s+(validTime(o)?Math.min(c.target,o.covered)*o.standardMin!:0),0)/totalLoad:0}
+ const minimum=occupationMinimum(c)
+ const belowMinimum=minimum===null?0:workers.filter(w=>w.active&&w.load<=w.limitMinutes+1e-6&&w.occupancy<minimum-1e-8).length
+ const idealCount=minimum===null?0:workers.filter(w=>w.active&&w.occupancy>=minimum-1e-8&&w.load<=w.limitMinutes+1e-6).length
+ const minimumLoad=minimum===null?null:nominalAvailable*minimum/100
+ const minimumGap=minimumLoad===null?0:Math.max(0,minimumLoad-totalLoad)
+ return {workers,rows:operationRows,machines:machineRows,issues,totalLoad,available,nominalAvailable,limitAvailable,occupancyLimit:occupationLimit(c),occupancyMinimum:minimum,belowMinimum,idealCount,minimumLoad,minimumGap,invalid,incomplete,overloaded,excess:operationRows.filter(o=>o.excess>1e-5).length,coverage:totalLoad>0?100*operationRows.reduce((s,o)=>s+(validTime(o)?Math.min(c.target,o.covered)*o.standardMin!:0),0)/totalLoad:0}
 }
 // Greedy suggestion: scarce skills first, then largest workload. Allocates whole pieces only;
 // never exceeds worker time or pooled machine time when availability is known.
@@ -176,5 +182,5 @@ export function automaticLaborResult(ops:CapacityOperation[],b:LaborBalance,c:Ba
  const invalid=ops.filter(o=>!validTime(o))
  const reasons=[noSkill.length?noSkill.length+' operação(ões) sem funcionário habilitado: '+noSkill.map(o=>o.name).join(', '):'',blockedMachines.length?blockedMachines.length+' operação(ões) com máquina indisponível.':'',invalid.length?invalid.length+' operação(ões) sem tempo ou equipamento válido.':''].filter(Boolean)
  const message=allocations.length?'Distribuição aplicada: '+(ops.length-result.incomplete)+' de '+ops.length+' operações completas; '+result.incomplete+' pendente(s). '+(result.incomplete?'Confira habilidades, limite de ocupação e máquinas disponíveis.':BALANCE_STRATEGIES[strategy].label+': distribuição concluída. Confira o gráfico e salve o planejamento.'):'Nenhuma atribuição possível. Confira as habilidades, a jornada e as máquinas disponíveis. A distribuição anterior foi preservada.'
- return {allocations,result,noSkill,blockedMachines,invalid,message:[message,...reasons].join(' ')}
+ return {allocations,result,noSkill,blockedMachines,invalid,message:[message,...reasons,result.belowMinimum?result.belowMinimum+' funcionário(s) abaixo de 95%. '+(result.minimumGap>1e-6?'A carga da meta é insuficiente para preencher 95% de toda a equipe. Não foram acrescentadas peças além da meta.':'Revise a distribuição, as habilidades e os recursos para aproximar a faixa ideal.'):''].filter(Boolean).join(' ')}
 }
