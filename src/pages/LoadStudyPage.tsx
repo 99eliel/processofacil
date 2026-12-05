@@ -12,6 +12,7 @@ import type {TechnicalRevision,TechnicalSheetSummary,Product,TechnicalOperation}
 import type {PopTimeMarker} from '../domain/popTimer'
 import '../capacity-study.css'
 import CapacityTraining from '../components/CapacityTraining'
+import SpreadsheetComparison from '../components/SpreadsheetComparison'
 import QuickCapacity from '../components/QuickCapacity'
 import CapacityReportDialog from '../components/CapacityReportDialog'
 import LaborBalancePanel from '../components/LaborBalancePanel'
@@ -68,7 +69,7 @@ function StudyEditor({op,study,change,company,editable,minutes}:{op:TechnicalOpe
  </div>
 }
 export default function LoadStudyPage({notify,onOpenEmployees}:{notify:(s:string)=>void;onOpenEmployees?:()=>void}){
- const [training,setTraining]=useState(false),[advanced,setAdvanced]=useState(false),[printOpen,setPrintOpen]=useState(false)
+ const [training,setTraining]=useState(false),[comparison,setComparison]=useState(false),[advanced,setAdvanced]=useState(false),[printOpen,setPrintOpen]=useState(false)
  const system=useSystem(),company=system.activeCompany?.id,editable=system.activeMembership.perfis.some(r=>['admin','engenharia','pcp'].includes(r))
  const products=useTenantCollection<Product>(company,'produtos','descricao'),summaries=useTenantCollection<TechnicalSheetSummary>(company,'fichas','produtoDescricao')
  const collaborators=useTenantCollection<Collaborator>(company,'colaboradores','nome')
@@ -96,9 +97,10 @@ export default function LoadStudyPage({notify,onOpenEmployees}:{notify:(s:string
  const machineMissing=calc?.rows.filter(r=>r.available===null).length??0
  const machineShort=calc?.rows.filter(r=>r.available!==null&&r.available<r.rounded).length??0
  const statuses:Partial<Record<CapacityStep,string>>=plan&&calc?{setup:product?'Definido':'Selecionar produto',tempos:calc.ready?'Tempos completos':calc.missing.length+' pendência(s)',maquinas:!calc.ready?'Confira tempos':machineMissing?machineMissing+' a informar':machineShort?machineShort+' tipo(s) em falta':'Conferido',pessoas:plan.target>0?plan.target+' peças/dia':'A calcular',workers:(production?.people??0)+' disponíveis',balance:!labor||!calc.ready?'Confira tempos':labor.incomplete?labor.incomplete+' operação(ões) pendente(s)':'Distribuído',chart:labor?.overloaded?labor.overloaded+' sobrecarga(s)':'Revisar'}:{}
+ if(comparison)return <SpreadsheetComparison onClose={()=>setComparison(false)}/>
  if(training)return <CapacityTraining onClose={()=>setTraining(false)}/>
  return <div className="capacity-page"><div className="pf-ft-only-intro"><div><span className="pf-ft-only-stage">ENGENHARIA DE PRODUÇÃO</span><h1>Carga Máquina e Mão de Obra</h1><p>Estudo de tempos, sequência operacional e dimensionamento de recursos.</p></div></div>
- <div className="capacity-mode-bar"><span>{advanced?'Modo detalhado':'Planejamento rápido'} · dados por produto e revisão</span><div className="capacity-actions"><button className="secondary-button" onClick={()=>{setAdvanced(a=>!a);go('setup')}}>{advanced?'Voltar ao planejamento rápido':'Modo detalhado'}</button><button className="secondary-button" onClick={()=>setTraining(true)}>Aprender com uma simulação</button></div></div>
+ <div className="capacity-mode-bar"><span>{advanced?'Modo detalhado':'Planejamento rápido'} · dados por produto e revisão</span><div className="capacity-actions"><button className="secondary-button" onClick={()=>{setAdvanced(a=>!a);go('setup')}}>{advanced?'Voltar ao planejamento rápido':'Modo detalhado'}</button><button className="primary-button" onClick={()=>setComparison(true)}>Comparar com a planilha</button><button className="secondary-button" onClick={()=>setTraining(true)}>Aprender com uma simulação</button></div></div>
  {!plan&&<CapacityHelp step="setup"/>}
  <section className="panel"><div className="panel-head"><h2>Planejamento do produto</h2>{plan&&<div className="capacity-actions">{editable&&<button className="primary-button" disabled={busy||plan.target<=0||(!dirty&&!!plan.updatedAt)} onClick={()=>void save()}>{busy?'Salvando...':dirty||!plan.updatedAt?'Salvar planejamento':'Planejamento salvo'}</button>}<button className="secondary-button" disabled={busy||dirty||!plan.updatedAt} title={dirty||!plan.updatedAt?'Salve o planejamento antes de imprimir':'Abrir relatório salvo'} onClick={()=>setPrintOpen(true)}><Printer size={16}/> Imprimir planejamento / PDF</button></div>}</div><div className="capacity-fields"><label><span>Produto da Ficha Técnica</span><select value={product} disabled={busy} onChange={e=>{if(canLeave()){setRev('');setProduct(e.target.value);go('setup')}}}><option value="">Selecione um produto</option>{products.items.filter(p=>!p.excluido&&p.status==='ativo'&&summaries.items.some(s=>s.produtoCodigo===p.codigo&&(s.revisaoVigente||s.revisaoRascunho))).map(p=><option value={p.codigo} key={p.id}>{p.codigo} — {p.descricao}</option>)}</select></label><label><span>Revisão</span><select value={rev} disabled={busy} onChange={e=>{if(canLeave()){setRev(e.target.value);go('setup')}}}><option value="">Selecione</option>{revisions.map(n=><option key={n} value={n}>REV {n}{n===summary?.revisaoVigente?' · Vigente':' · Rascunho'}</option>)}</select></label></div>
  {plan&&dirty&&(plan.balance?.allocations.length??0)>0&&<p className="capacity-warning">Confira o balanceamento após alterar equipe, jornada, eficiência ou tempos. As atribuições anteriores são preservadas até você redistribuí-las.</p>}
