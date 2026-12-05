@@ -99,3 +99,5 @@ test('priorizar produtividade distribui trabalho por todas as etapas quando meta
  const a=suggestLabor(o,b,c,'produtividade'),r=analyzeLabor(o,{...b,allocations:a},c)
  assert.deepEqual(r.rows.map(x=>x.assigned),[50,50]);assert.equal(r.overloaded,0)
 })
+
+test('ocupação nominal de 510 minutos e limite 95% independem da eficiência da meta',()=>{const o=[{id:'a',name:'Manual',machine:'Manual',standardMin:10,manual:true}],c={target:50,minutes:510,efficiency:80,machines:{},occupancyLimit:95},workers=demoWorkers(1),b={workers,allocations:[{id:'a',operationId:'a',workerId:workers[0].id,quantity:10}]};const r=analyzeLabor(o,b,c);assert.ok(Math.abs(r.workers[0].occupancy-100/510*100)<1e-10);assert.equal(r.workers[0].limitMinutes,484.5);assert.equal(r.available,408);const auto=suggestLabor(o,b,c);assert.equal(auto[0].quantity,48);assert.equal(analyzeLabor(o,{workers,allocations:auto},c).overloaded,0);assert.equal(analyzeLabor(o,{workers,allocations:[{...b.allocations[0],quantity:49}]},c).overloaded,1)})

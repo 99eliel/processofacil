@@ -3,17 +3,21 @@ import type {CapacityOperation} from './capacityStudy'
 export type BalanceWorker={id:string;name:string;minutes:number|null;efficiency:number|null;skills:string[];allSkills:boolean;active:boolean}
 export type LaborAllocation={id:string;operationId:string;workerId:string;quantity:number}
 export type LaborBalance={workers:BalanceWorker[];allocations:LaborAllocation[]}
-export type BalanceContext={target:number;minutes:number;efficiency:number;machines:Record<string,number>}
+export type BalanceContext={target:number;minutes:number;efficiency:number;machines:Record<string,number>;occupancyLimit?:number}
 export const emptyLaborBalance=():LaborBalance=>({workers:[],allocations:[]})
 export const skillKey=(s:string)=>s.trim().toLocaleLowerCase('pt-BR')
 export const operationSkill=(o:CapacityOperation)=>o.manual?'manual':skillKey(o.machine)
 export const hasSkill=(w:BalanceWorker,o:CapacityOperation)=>w.allSkills||w.skills.includes(operationSkill(o))
 export const workerMinutes=(w:BalanceWorker,c:BalanceContext)=>Math.max(0,(w.minutes??c.minutes)*(w.efficiency??c.efficiency)/100)
+// Old saved reports without occupancyLimit retain their historical effective-time basis.
+export const occupationLimit=(c:BalanceContext)=>c.occupancyLimit??100
+export const workerDayMinutes=(w:BalanceWorker,c:BalanceContext)=>c.occupancyLimit===undefined?workerMinutes(w,c):Math.max(0,w.minutes??c.minutes)
+export const workerLimitMinutes=(w:BalanceWorker,c:BalanceContext)=>workerDayMinutes(w,c)*occupationLimit(c)/100
 const validTime=(o:CapacityOperation)=>o.standardMin!==null&&Number.isFinite(o.standardMin)&&o.standardMin>0&&!!operationSkill(o)
 const positive=(n:number)=>Number.isFinite(n)&&n>0
 const round=(n:number)=>Math.round(n*1000000)/1000000
 export function analyzeLabor(ops:CapacityOperation[],b:LaborBalance,c:BalanceContext){
- const workers=b.workers.map(w=>({...w,capacity:w.active?workerMinutes(w,c):0,load:0,occupancy:0,tasks:[] as {name:string;quantity:number;minutes:number}[]}))
+ const workers=b.workers.map(w=>({...w,capacity:w.active?workerDayMinutes(w,c):0,limitMinutes:w.active?workerLimitMinutes(w,c):0,effectiveCapacity:w.active?workerMinutes(w,c):0,load:0,occupancy:0,tasks:[] as {name:string;quantity:number;minutes:number}[]}))
  const rows=ops.map(o=>({...o,assigned:0,covered:0,load:validTime(o)?o.standardMin!*c.target:null,allocations:[] as (LaborAllocation&{name:string;minutes:number|null;occupancy:number|null;issue:string})[]}))
  const issues:string[]=[]
  const machines=new Map<string,{name:string;load:number}>()
@@ -31,11 +35,11 @@ export function analyzeLabor(ops:CapacityOperation[],b:LaborBalance,c:BalanceCon
  for(const w of workers)w.occupancy=w.capacity>0?w.load/w.capacity*100:0
  const operationRows=rows.map(o=>({...o,missing:Math.max(0,round(c.target-o.covered)),excess:Math.max(0,round(o.assigned-c.target))}))
  const machineRows=[...machines].map(([key,r])=>{const count=c.machines[key]??null,capacity=count===null?null:count*c.minutes*c.efficiency/100;return {key,...r,count,capacity,over:capacity!==null&&r.load>capacity+1e-6}})
- const totalLoad=rows.reduce((s,o)=>s+(o.load??0),0),available=workers.reduce((s,w)=>s+w.capacity,0)
+ const totalLoad=rows.reduce((s,o)=>s+(o.load??0),0),available=workers.reduce((s,w)=>s+w.effectiveCapacity,0),nominalAvailable=workers.reduce((s,w)=>s+w.capacity,0),limitAvailable=workers.reduce((s,w)=>s+w.limitMinutes,0)
  const invalid=rows.filter(o=>!validTime(o)).length
  const incomplete=operationRows.filter(o=>o.missing>1e-5).length
- const overloaded=workers.filter(w=>w.load>w.capacity+1e-6).length
- return {workers,rows:operationRows,machines:machineRows,issues,totalLoad,available,invalid,incomplete,overloaded,excess:operationRows.filter(o=>o.excess>1e-5).length,coverage:totalLoad>0?100*operationRows.reduce((s,o)=>s+(validTime(o)?Math.min(c.target,o.covered)*o.standardMin!:0),0)/totalLoad:0}
+ const overloaded=workers.filter(w=>w.load>w.limitMinutes+1e-6).length
+ return {workers,rows:operationRows,machines:machineRows,issues,totalLoad,available,nominalAvailable,limitAvailable,occupancyLimit:occupationLimit(c),invalid,incomplete,overloaded,excess:operationRows.filter(o=>o.excess>1e-5).length,coverage:totalLoad>0?100*operationRows.reduce((s,o)=>s+(validTime(o)?Math.min(c.target,o.covered)*o.standardMin!:0),0)/totalLoad:0}
 }
 // Greedy suggestion: scarce skills first, then largest workload. Allocates whole pieces only;
 // never exceeds worker time or pooled machine time when availability is known.
@@ -43,7 +47,7 @@ export type BalanceStrategy='equilibrar'|'concentrar'|'produtividade'
 export const BALANCE_STRATEGIES:Record<BalanceStrategy,{label:string;description:string}>={equilibrar:{label:'Equilibrar equipe',description:'Aproxima os percentuais de ocupação, respeitando habilidades e jornadas.'},concentrar:{label:'Concentrar operações',description:'Procura atribuir cada operação inteira a uma pessoa, reduzindo divisões quando possível.'},produtividade:{label:'Priorizar produtividade',description:'Prioriza uma quantidade comum entre todas as operações para reduzir pendências no fluxo, até a meta diária.'}}
 function greedyLabor(ops:CapacityOperation[],b:LaborBalance,c:BalanceContext,concentrate=false,initial:LaborAllocation[]=[]):LaborAllocation[]{
  const workers=b.workers.filter(w=>w.active&&workerMinutes(w,c)>0)
- const remaining=new Map(workers.map(w=>[w.id,workerMinutes(w,c)]))
+ const remaining=new Map(workers.map(w=>[w.id,workerLimitMinutes(w,c)]))
  const machineRemaining=new Map(Object.entries(c.machines).map(([k,n])=>[k,Math.max(0,n*c.minutes*c.efficiency/100)]))
  const ordered=ops.filter(validTime).sort((a,b)=>workers.filter(w=>hasSkill(w,a)).length-workers.filter(w=>hasSkill(w,b)).length||b.standardMin!-a.standardMin!)
  const out=initial.map(a=>({...a}))
@@ -100,11 +104,12 @@ export function optimizeLabor(ops:CapacityOperation[],b:LaborBalance,c:BalanceCo
 
 /** Improve relative occupancy after covering the work. Every move preserves
  * the operation's total quantity and machine workload, and respects skills,
- * individual effective capacity and whole pieces. Bounded local search;
+ * individual planning limit and whole pieces. Bounded local search;
  * not a proof of optimality or a time-slot scheduling algorithm. */
 function improveLaborDistribution(ops:CapacityOperation[],workers:BalanceWorker[],c:BalanceContext,initial:LaborAllocation[]):LaborAllocation[]{
  if(workers.length<2||!initial.length)return initial
- const capacity=new Map(workers.map(w=>[w.id,workerMinutes(w,c)]))
+ const capacity=new Map(workers.map(w=>[w.id,workerDayMinutes(w,c)]))
+ const limits=new Map(workers.map(w=>[w.id,workerLimitMinutes(w,c)]))
  const load=new Map(workers.map(w=>[w.id,0]))
  const operations=new Map(ops.filter(validTime).map(o=>[o.id,o]))
  const assigned=new Map<string,Map<string,LaborAllocation>>()
@@ -129,7 +134,7 @@ function improveLaborDistribution(ops:CapacityOperation[],workers:BalanceWorker[
      const b=load.get(to.id)!,cb=capacity.get(to.id)!
      const gap=a/ca-b/cb
      if(gap<=0)continue
-     const max=Math.min(from.quantity,Math.floor((cb-b+1e-8)/t))
+     const max=Math.min(from.quantity,Math.floor((limits.get(to.id)!-b+1e-8)/t))
      if(max<1)continue
      const ideal=gap/(t*(1/ca+1/cb))
      for(const q of new Set([Math.min(max,Math.floor(ideal)),Math.min(max,Math.ceil(ideal))])){
@@ -170,6 +175,6 @@ export function automaticLaborResult(ops:CapacityOperation[],b:LaborBalance,c:Ba
  const blockedMachines=ops.filter(validTime).filter(o=>!o.manual&&c.machines[operationSkill(o)]===0)
  const invalid=ops.filter(o=>!validTime(o))
  const reasons=[noSkill.length?noSkill.length+' operação(ões) sem funcionário habilitado: '+noSkill.map(o=>o.name).join(', '):'',blockedMachines.length?blockedMachines.length+' operação(ões) com máquina indisponível.':'',invalid.length?invalid.length+' operação(ões) sem tempo ou equipamento válido.':''].filter(Boolean)
- const message=allocations.length?'Distribuição aplicada: '+(ops.length-result.incomplete)+' de '+ops.length+' operações completas; '+result.incomplete+' pendente(s). '+(result.incomplete?'Confira habilidades, jornada e máquinas disponíveis.':BALANCE_STRATEGIES[strategy].label+': distribuição concluída. Confira o gráfico e salve o planejamento.'):'Nenhuma atribuição possível. Confira as habilidades, a jornada e as máquinas disponíveis. A distribuição anterior foi preservada.'
+ const message=allocations.length?'Distribuição aplicada: '+(ops.length-result.incomplete)+' de '+ops.length+' operações completas; '+result.incomplete+' pendente(s). '+(result.incomplete?'Confira habilidades, limite de ocupação e máquinas disponíveis.':BALANCE_STRATEGIES[strategy].label+': distribuição concluída. Confira o gráfico e salve o planejamento.'):'Nenhuma atribuição possível. Confira as habilidades, a jornada e as máquinas disponíveis. A distribuição anterior foi preservada.'
  return {allocations,result,noSkill,blockedMachines,invalid,message:[message,...reasons].join(' ')}
 }
