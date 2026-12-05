@@ -1,7 +1,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {studyTimes,calculateCapacity,operationTime,emptyStudy,teamProduction,withTeamTarget} from './capacityStudy.ts'
+import {studyTimes,calculateCapacity,operationTime,emptyStudy,teamProduction,withTeamTarget,balanceContext} from './capacityStudy.ts'
 test('CRONOMETRAGENS linha 6: limites estritos, 8 observações, tempo padrão em minutos',()=>{
  const s=studyTimes([33,21,24,21,24,22,23,22,18].map((seconds,i)=>({seconds,id:String(i),source:'manual'})),25,25)
  assert.equal(s.accepted.length,8)
@@ -18,3 +18,5 @@ test('carga agrupa máquinas, mão de obra inclui operação manual e capacidade
 
 test('meta pela equipe: exemplo do contratante e recálculo pela eficiência',()=>{const ops=[{id:'a',name:'A',machine:'Reta',manual:false,standardMin:10}],p={target:340,minutes:510,efficiency:80,days:21,people:5,machines:{reta:5}};const result=teamProduction(ops,p);assert.equal(result.theoretical,255);assert.equal(result.effective,2040);assert.equal(result.target,204);const next=withTeamTarget(ops,p);assert.equal(next.target,204);assert.equal(calculateCapacity(ops,next).rows[0].rounded,5);assert.equal(withTeamTarget(ops,{...p,people:6}).target,244);assert.equal(withTeamTarget(ops,{...p,efficiency:100}).target,255);assert.equal(teamProduction([{...ops[0],standardMin:null}],p).target,null);assert.equal(teamProduction(ops,{...p,people:null}).target,null)})
 test('equipe nominal usa jornadas e eficiências individuais, excluindo inativos',()=>{const ops=[{id:'a',name:'A',machine:'Reta',manual:false,standardMin:10}],worker={id:'a',name:'A',active:true,skills:[],allSkills:true,minutes:null,efficiency:null},p={target:340,minutes:510,efficiency:80,days:21,people:5,machines:{reta:2},balance:{workers:[worker,{...worker,id:'b',minutes:300,efficiency:50},{...worker,id:'c',active:false}],allocations:[]}};const next=withTeamTarget(ops,p);assert.equal(next.people,2);assert.equal(next.target,55);assert.equal(teamProduction(ops,p).effective,558);assert.equal(calculateCapacity(ops,next).peopleCapacity,55.8)})
+
+test('referência de balanceamento a 100% e meta efetiva são separadas',()=>{const ops=[{id:'a',name:'A',machine:'Reta',manual:false,standardMin:10}],p={target:0,minutes:510,efficiency:80,days:21,people:5,machines:{reta:5}};const next=withTeamTarget(ops,p);assert.equal(next.target,204);assert.equal(next.balanceTarget,255);assert.equal(balanceContext(next).target,255);assert.equal(balanceContext(next).nominalMachineTime,true);assert.equal(balanceContext(p).target,0)})

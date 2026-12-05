@@ -2,7 +2,7 @@ import type {LaborBalance} from './laborBalance'
 
 export type Sample={id:string;seconds:number;source:string}
 export type OperationStudy={samples:Sample[];filterPct:number;allowancePct:number;overrideMin:number|null;manual:boolean}
-export type CapacityPlan={id:string;productCode:string;revision:number;target:number;targetMode?:'team';occupancyLimit?:number;occupancyMinimum?:number;minutes:number;efficiency:number;days:number;people:number|null;machines:Record<string,number>;studies:Record<string,OperationStudy>;balance?:LaborBalance;reportSnapshot?:CapacityReportSnapshot;updatedAt:string;author:string}
+export type CapacityPlan={id:string;productCode:string;revision:number;target:number;targetMode?:'team';balanceTarget?:number;occupancyLimit?:number;occupancyMinimum?:number;minutes:number;efficiency:number;days:number;people:number|null;machines:Record<string,number>;studies:Record<string,OperationStudy>;balance?:LaborBalance;reportSnapshot?:CapacityReportSnapshot;updatedAt:string;author:string}
 export type CapacityOperation={id:string;name:string;machine:string;standardMin:number|null;manual:boolean}
 export type CapacityReportOperation=CapacityOperation&{code:string;originalMin:number|null;tool:string;deviceCode:string;setting:string;source:string}
 export type CapacityReportSnapshot={productDescription:string;client:string;revisionStatus:string;operations:CapacityReportOperation[]}
@@ -32,9 +32,11 @@ export function teamProduction(ops:CapacityOperation[],plan:Pick<CapacityPlan,'m
  const target=capacity!==null&&Number.isFinite(capacity)?Math.max(0,Math.floor(capacity+1e-9)):null
  return {people,total,gross,effective,theoretical,capacity,target}
 }
-export function withTeamTarget<T extends Pick<CapacityPlan,'minutes'|'efficiency'|'people'|'balance'|'target'|'targetMode'|'occupancyLimit'|'occupancyMinimum'>>(ops:CapacityOperation[],plan:T):T{
- const p=teamProduction(ops,plan);return {...plan,targetMode:'team',occupancyLimit:100,occupancyMinimum:95,people:p.people,target:p.target??0}
+export function withTeamTarget<T extends Pick<CapacityPlan,'minutes'|'efficiency'|'people'|'balance'|'target'|'targetMode'|'balanceTarget'|'occupancyLimit'|'occupancyMinimum'>>(ops:CapacityOperation[],plan:T):T{
+ const p=teamProduction(ops,plan);return {...plan,targetMode:'team',occupancyLimit:100,occupancyMinimum:95,people:p.people,target:p.target??0,balanceTarget:p.theoretical===null?0:Math.max(0,Math.floor(p.theoretical+1e-9))}
 }
+/** Use nominal quantities and nominal machine time for the reference distribution. Saved legacy plans retain their original basis. */
+export function balanceContext<T extends Pick<CapacityPlan,'target'|'balanceTarget'|'minutes'|'efficiency'|'machines'>>(plan:T){return {...plan,target:plan.balanceTarget??plan.target,nominalMachineTime:plan.balanceTarget!==undefined}}
 export function calculateCapacity(ops:CapacityOperation[],plan:Pick<CapacityPlan,'target'|'minutes'|'efficiency'|'days'|'people'|'machines'|'balance'>){
  const effective=plan.minutes*plan.efficiency/100
  const missing=ops.filter(o=>o.standardMin===null||!Number.isFinite(o.standardMin)||o.standardMin<=0||(!o.manual&&!o.machine.trim()))

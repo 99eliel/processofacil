@@ -3,7 +3,7 @@ import type {CapacityOperation} from './capacityStudy'
 export type BalanceWorker={id:string;name:string;minutes:number|null;efficiency:number|null;skills:string[];allSkills:boolean;active:boolean}
 export type LaborAllocation={id:string;operationId:string;workerId:string;quantity:number}
 export type LaborBalance={workers:BalanceWorker[];allocations:LaborAllocation[]}
-export type BalanceContext={target:number;minutes:number;efficiency:number;machines:Record<string,number>;occupancyLimit?:number;occupancyMinimum?:number}
+export type BalanceContext={target:number;minutes:number;efficiency:number;machines:Record<string,number>;occupancyLimit?:number;occupancyMinimum?:number;nominalMachineTime?:boolean}
 export const emptyLaborBalance=():LaborBalance=>({workers:[],allocations:[]})
 export const skillKey=(s:string)=>s.trim().toLocaleLowerCase('pt-BR')
 export const operationSkill=(o:CapacityOperation)=>o.manual?'manual':skillKey(o.machine)
@@ -14,6 +14,7 @@ export const occupationLimit=(c:BalanceContext)=>c.occupancyMinimum===undefined?
 export const occupationMinimum=(c:BalanceContext)=>c.occupancyMinimum===undefined?null:95
 export const workerDayMinutes=(w:BalanceWorker,c:BalanceContext)=>c.occupancyLimit===undefined&&c.occupancyMinimum===undefined?workerMinutes(w,c):Math.max(0,w.minutes??c.minutes)
 export const workerLimitMinutes=(w:BalanceWorker,c:BalanceContext)=>workerDayMinutes(w,c)*occupationLimit(c)/100
+const machineDayMinutes=(c:BalanceContext)=>c.minutes*(c.nominalMachineTime?1:c.efficiency/100)
 const validTime=(o:CapacityOperation)=>o.standardMin!==null&&Number.isFinite(o.standardMin)&&o.standardMin>0&&!!operationSkill(o)
 const positive=(n:number)=>Number.isFinite(n)&&n>0
 const round=(n:number)=>Math.round(n*1000000)/1000000
@@ -35,7 +36,7 @@ export function analyzeLabor(ops:CapacityOperation[],b:LaborBalance,c:BalanceCon
  }
  for(const w of workers)w.occupancy=w.capacity>0?w.load/w.capacity*100:0
  const operationRows=rows.map(o=>({...o,missing:Math.max(0,round(c.target-o.covered)),excess:Math.max(0,round(o.assigned-c.target))}))
- const machineRows=[...machines].map(([key,r])=>{const count=c.machines[key]??null,capacity=count===null?null:count*c.minutes*c.efficiency/100;return {key,...r,count,capacity,over:capacity!==null&&r.load>capacity+1e-6}})
+ const machineRows=[...machines].map(([key,r])=>{const count=c.machines[key]??null,capacity=count===null?null:count*machineDayMinutes(c);return {key,...r,count,capacity,over:capacity!==null&&r.load>capacity+1e-6}})
  const totalLoad=rows.reduce((s,o)=>s+(o.load??0),0),available=workers.reduce((s,w)=>s+w.effectiveCapacity,0),nominalAvailable=workers.reduce((s,w)=>s+w.capacity,0),limitAvailable=workers.reduce((s,w)=>s+w.limitMinutes,0)
  const invalid=rows.filter(o=>!validTime(o)).length
  const incomplete=operationRows.filter(o=>o.missing>1e-5).length
@@ -54,7 +55,7 @@ export const BALANCE_STRATEGIES:Record<BalanceStrategy,{label:string;description
 function greedyLabor(ops:CapacityOperation[],b:LaborBalance,c:BalanceContext,concentrate=false,initial:LaborAllocation[]=[]):LaborAllocation[]{
  const workers=b.workers.filter(w=>w.active&&workerMinutes(w,c)>0)
  const remaining=new Map(workers.map(w=>[w.id,workerLimitMinutes(w,c)]))
- const machineRemaining=new Map(Object.entries(c.machines).map(([k,n])=>[k,Math.max(0,n*c.minutes*c.efficiency/100)]))
+ const machineRemaining=new Map(Object.entries(c.machines).map(([k,n])=>[k,Math.max(0,n*machineDayMinutes(c))]))
  const ordered=ops.filter(validTime).sort((a,b)=>workers.filter(w=>hasSkill(w,a)).length-workers.filter(w=>hasSkill(w,b)).length||b.standardMin!-a.standardMin!)
  const out=initial.map(a=>({...a}))
  const quantities=new Map<string,number>()
