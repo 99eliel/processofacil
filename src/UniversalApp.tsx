@@ -18,6 +18,7 @@ import './pcp-upgrades.css'
 import './technical-bom-upgrades.css'
 import './ficha-only.css'
 import companyLogo from './company-logo.svg'
+import { hasBillingNotice } from './domain/billingNotice'
 
 /**
  * Etapa 1 do Processo Fácil.
@@ -76,6 +77,7 @@ export default function App() {
         </div>
       </header>}
 
+      {hasBillingNotice(system.activeCompany?.id) && <aside className="pf-billing-notice" role="status" aria-label="Aviso financeiro"><ShieldAlert size={23} aria-hidden="true"/><div><strong>AVISO DE PENDÊNCIA FINANCEIRA</strong><p>Existem valores em aberto referentes ao sistema Processo Fácil e aos serviços de banco de dados. Solicitamos a regularização das pendências junto ao responsável pelo sistema.</p></div></aside>}
       <main className={`pf-content pf-ft-only-content${page === 'home' ? ' pf-reference-content' : ''}`}>
         {page === 'home' && <section className="pf-reference-home" aria-labelledby="pf-module-home-title">
           <button type="button" className="pf-reference-help" onClick={() => setHelpOpen(true)} aria-label="Ajuda da Ficha Técnica" title="Ajuda"><HelpCircle size={21}/></button>
