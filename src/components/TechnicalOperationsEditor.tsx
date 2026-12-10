@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import {machineSelection,manualSelection,type CatalogMachine} from '../domain/machineCatalog'
 import { useTenantCollection } from '../hooks/useTenantCollection'
 import { popReference, type PopRecord } from '../domain/popModel'
 import {
@@ -55,6 +56,8 @@ export default function TechnicalOperationsEditor({
   onError,
 }: Props) {
   const {items: pops, error: popError} = useTenantCollection<PopRecord>(empresaId, 'pops', 'name')
+  const machines=useTenantCollection<CatalogMachine>(empresaId,'catalogoMaquinas','nome')
+  const activeMachines=machines.items.filter(m=>m.ativo)
   const publishedPops = pops.filter(p => p.status === 'published')
   const [expanded, setExpanded] = useState<string | null>(editor.operacoes[0]?.id ?? null)
   const [uploading, setUploading] = useState('')
@@ -207,7 +210,7 @@ export default function TechnicalOperationsEditor({
               <div className="form-grid operation-fields">
                 <label className="span-2 operation-name-field"><span>NOME DA OPERAÇÃO *</span><input autoFocus={editable && !operation.nome.trim()} aria-label="Nome da operação" aria-invalid={editable && !operation.nome.trim()} required maxLength={150} disabled={!editable} value={operation.nome} onChange={event => update(operation.id, {nome:event.target.value.toLocaleUpperCase('pt-BR')})} placeholder="EX.: FECHAR OS OMBROS"/>{editable && !operation.nome.trim() && <small className="helper-text">Informe o nome antes de salvar a ficha.</small>}</label>
                 <label><span>Código / nº</span><input value={operation.codigo} disabled={!editable} onChange={(event) => update(operation.id, { codigo: event.target.value })} placeholder="Ex.: 30" /></label>
-                <label><span>Máquina</span><input value={operation.maquina} disabled={!editable} onChange={(event) => update(operation.id, { maquina: event.target.value })} placeholder="Ex.: Overlock 5 fios" /></label>
+                <label><span>Máquina</span><select aria-label="Máquina da operação" disabled={!editable||machines.loading} value={activeMachines.some(m=>m.id===operation.maquinaId)?'id:'+operation.maquinaId:/^manual$/i.test(operation.maquina.trim())?'manual':operation.maquina?'legacy':''} onChange={e=>{const v=e.target.value;if(v==='manual')update(operation.id,manualSelection);else if(v==='')update(operation.id,{maquina:'',maquinaId:'',maquinaCodigo:''});else{const m=activeMachines.find(x=>'id:'+x.id===v);if(m)update(operation.id,machineSelection(m))}}}><option value="">Selecione</option><option value="manual">MANUAL</option>{operation.maquina&&!/^manual$/i.test(operation.maquina.trim())&&!activeMachines.some(m=>m.id===operation.maquinaId)&&<option value="legacy">{operation.maquina}{operation.maquinaCodigo?' · '+operation.maquinaCodigo:''} (vínculo anterior)</option>}{activeMachines.map(m=><option key={m.id} value={'id:'+m.id}>{m.nome} · {m.codigo}</option>)}</select>{machines.error&&<small className="helper-text">{machines.error}</small>}{editable&&<small className="helper-text"><a href="#/funcionarios?aba=maquinas">Cadastrar máquinas</a> · {machines.loading?'Carregando...':activeMachines.length+' ativa(s)'}</small>}</label><label><span>Código da máquina</span><input readOnly value={operation.maquinaCodigo??''} placeholder="Automático pelo cadastro"/></label>
                 <label><span>Ferramenta / acessório</span><input value={operation.ferramenta} disabled={!editable} onChange={(event) => update(operation.id, { ferramenta: event.target.value })} placeholder="Ex.: Aparelho de viés" /></label>
                 <label><span>Código do aparelho</span><input value={operation.aparelhoCodigo ?? ''} disabled={!editable} onChange={(event) => update(operation.id, { aparelhoCodigo: event.target.value })} placeholder="Ex.: RB-2V 15" /></label>
                 <label><span>Tempo padrão (min)</span><input type="number" min="0" step="0.01" value={operation.tempoPadraoMin ?? ''} disabled={!editable} onChange={(event) => update(operation.id, { tempoPadraoMin: event.target.value === '' ? null : Number(event.target.value) })} /></label>

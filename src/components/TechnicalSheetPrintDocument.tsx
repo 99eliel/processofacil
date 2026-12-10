@@ -293,7 +293,7 @@ export default function TechnicalSheetPrintDocument({
             <tbody>{orderedOperations.map((operation) => <tr key={operation.id}>
               <td>{operation.codigo || operation.ordem * 10}</td>
               <td><strong>{operation.nome}</strong></td>
-              <td>{operation.maquina || '—'}</td>
+              <td>{operation.maquina || '—'}{operation.maquinaCodigo&&<small className="table-sub">{operation.maquinaCodigo}</small>}</td>
               <td>{operation.ferramenta || '—'}</td>
               <td>{operation.aparelhoCodigo || '—'}</td>
               <td>{operation.regulagem || '—'}</td>

@@ -24,7 +24,7 @@ service cloud.firestore {
         ((coll in ['produtos','fichas','materiais','fornecedores','categorias','measurementTemplates','templatesMedidas','pops','nomesProdutos']) &&
           hasRole(companyId,'engenharia')) ||
         ((coll in ['ordensProducao','programacoes','programacaoOperacoes','configuracoesCapacidade',
-          'colaboradores','indisponibilidadesRecursos','estudosTempos']) && hasRole(companyId,'pcp')) ||
+          'colaboradores','catalogoMaquinas','indisponibilidadesRecursos','estudosTempos']) && hasRole(companyId,'pcp')) ||
         ((coll in ['apontamentos','saldosOperacoes','estornosApontamentos','retrabalhosOperacoes',
           'estornosRetrabalhos','sessoesOperacoes','temposOperacoes']) && hasRole(companyId,'operador')) ||
         (coll == 'inspecoes' && hasRole(companyId,'qualidade'));

@@ -5,6 +5,7 @@ import TechnicalSheetsPage from './pages/TechnicalSheetsPage'
 import PopPage from './pages/PopPage'
 import LoadStudyPage from './pages/LoadStudyPage'
 import EmployeesPage from './pages/EmployeesPage'
+import MachinesPage from './pages/MachinesPage'
 import { useLocation, useNavigate } from 'react-router-dom'
 import './pop.css'
 import { PROJECT_ROADMAP } from './domain/projectRoadmap'
@@ -35,6 +36,7 @@ export default function App() {
   const [sheetVisited, setSheetVisited] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
+  const machinesTab=new URLSearchParams(location.search).get('aba')==='maquinas'
   const sheetQuery = new URLSearchParams(location.pathname==='/ficha'?location.search:'')
   const sheetCode = sheetQuery.get('produto')??''
   const sheetRev = Number(sheetQuery.get('rev')??0)
@@ -103,7 +105,7 @@ export default function App() {
               </button>
             })}
           </nav>
-          <p className="pf-reference-note">Ficha Técnica <span>·</span> POP <span>·</span> Carga Máq. e M.O. <span>·</span> Funcionários</p>
+          <p className="pf-reference-note">Ficha Técnica <span>·</span> POP <span>·</span> Carga Máq. e M.O. <span>·</span> Máquinas e Funcionários</p>
         </section>}
         {sheetVisited && <div hidden={page !== 'ficha'} className="pf-sheet-module">
           <button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button>
@@ -114,7 +116,7 @@ export default function App() {
           <TechnicalSheetsPage key={JSON.stringify([system.activeCompany?.id,sheetCode,sheetRev,sheetCompany])} notify={notify} initialProductCode={sheetCode} initialRevisionNumber={Number.isInteger(sheetRev)&&sheetRev>0?sheetRev:0} initialCompany={sheetCompany}/>
         </div>}
         {page === 'carga' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><LoadStudyPage key={system.activeCompany?.id||'none'} notify={notify} onOpenEmployees={openEmployees}/></>}
-        {page === 'funcionarios' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><EmployeesPage key={system.activeCompany?.id||'none'} notify={notify}/></>}
+        {page === 'funcionarios' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><div className="pf-resource-tabs" role="group" aria-label="Cadastros de produção"><button className={!machinesTab?'primary-button':'secondary-button'} onClick={()=>navigate('/funcionarios')}>FUNCIONÁRIOS</button><button className={machinesTab?'primary-button':'secondary-button'} onClick={()=>navigate('/funcionarios?aba=maquinas')}>MÁQUINAS</button></div>{machinesTab?<MachinesPage key={system.activeCompany?.id||'none'} notify={notify}/>:<EmployeesPage key={system.activeCompany?.id||'none'} notify={notify}/>} </>}
         {page === 'pop' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><PopPage key={focusId || 'library'} notify={notify} focusId={focusId} onLinked={()=>setSheetVisited(false)}/></>}
       </main>
     </div>

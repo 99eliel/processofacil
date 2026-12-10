@@ -9,6 +9,7 @@ import {skillKey,workerFromCatalog,SKILL_LEVELS,isSkillLevel,normalizeSkillLevel
 import type {Collaborator} from '../domain/planningEngine'
 import type {TechnicalSheetSummary,Product} from '../domain/types'
 import {getTechnicalRevision} from '../firebase/technicalSheetRepository'
+import type {CatalogMachine} from '../domain/machineCatalog'
 import {employeeMachineOptions} from '../domain/employeeSkills'
 import '../capacity-study.css'
 
@@ -18,6 +19,7 @@ export default function EmployeesPage({notify}:{notify:(s:string)=>void}){
  const system=useSystem(),company=system.activeCompany?.id
  const editable=system.activeMembership.perfis.some(r=>['admin','pcp'].includes(r))
  const catalog=useTenantCollection<Collaborator>(company,'colaboradores','nome')
+ const machineCatalog=useTenantCollection<CatalogMachine>(company,'catalogoMaquinas','nome')
  const sheets=useTenantCollection<TechnicalSheetSummary>(company,'fichas','produtoDescricao')
  const products=useTenantCollection<Product>(company,'produtos','descricao')
  const [form,setForm]=useState<Form|null>(null),[search,setSearch]=useState(''),[filter,setFilter]=useState('ativos'),[skill,setSkill]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('')
@@ -30,7 +32,8 @@ export default function EmployeesPage({notify}:{notify:(s:string)=>void}){
  const close=()=>{if(!busy)setForm(null)}
  const patch=(p:Partial<Form>)=>setForm(f=>f?{...f,...p}:f)
  const open=(w?:Collaborator)=>{if(busy)return;setError('');setSkill('');setMachineSearch('');if(!w){setForm(empty());return}const v=workerFromCatalog(w);setForm({id:w.id,nome:w.nome,matricula:w.matricula??'',ativo:w.ativo,skills:v.skills,levels:v.skillLevels??{},allSkills:v.allSkills})}
- const known=employeeMachineOptions(sheetMachines,[...catalog.items.flatMap(w=>workerFromCatalog(w).skills),...(form?.skills??[]),...Object.keys(form?.levels??{})])
+ const registeredMachines=machineCatalog.items.filter(m=>m.ativo)
+ const known=employeeMachineOptions([...sheetMachines,...registeredMachines.map(m=>m.nome)],[...catalog.items.flatMap(w=>workerFromCatalog(w).skills),...(form?.skills??[]),...Object.keys(form?.levels??{})])
  const filteredMachines=known.filter(m=>m.key.includes(skillKey(machineSearch)))
  const visible=catalog.items.filter(w=>(filter==='todos'||(filter==='ativos'?w.ativo:!w.ativo))&&[w.nome,w.matricula??'',...workerFromCatalog(w).skills].join(' ').toLocaleLowerCase('pt-BR').includes(search.trim().toLocaleLowerCase('pt-BR')))
  const setLevel=(key:string,value:string)=>setForm(f=>{if(!f)return f;const levels={...f.levels},n=Number(value);if(value&&isSkillLevel(n)){levels[key]=n;return {...f,levels,skills:[...new Set([...f.skills,key])]}}delete levels[key];return {...f,levels}})
@@ -68,7 +71,7 @@ export default function EmployeesPage({notify}:{notify:(s:string)=>void}){
  <h3>Máquinas e habilidades</h3><label className="capacity-check"><input type="checkbox" checked={form.allSkills} disabled={busy} onChange={e=>patch({allSkills:e.target.checked})}/> Habilitado em todas as máquinas e operações</label>
  <p className="helper-text">Selecione as máquinas e informe o nível de habilidade de cada uma. 25% · 50% · 75% · 100%. Uma máquina habilitada sem nota fica como Não avaliada.</p><div className="employee-machine-toolbar"><label><span>Pesquisar máquinas</span><input data-preserve-case value={machineSearch} onChange={e=>setMachineSearch(e.target.value)} placeholder="Ex.: reta"/></label><span>{form.allSkills?'Todas habilitadas':form.skills.length+' selecionada(s)'} · {Object.keys(normalizeSkillLevels(form.levels,form.skills,form.allSkills)).length} avaliadas</span></div>
  {(machinesLoading||sheets.loading||products.loading)&&<p className="helper-text">Buscando máquinas das fichas técnicas...</p>}{(machineError||sheets.error||products.error)&&<p className="helper-text">{machineError||'Não foi possível carregar todas as fichas. Use a lista de sugestões.'}</p>}
- <div className="employee-machine-grid employee-rated-grid">{filteredMachines.map(m=>{const checked=form.allSkills||form.skills.includes(m.key);return <div key={m.key} className={'employee-machine-option employee-rated-option'+(checked?' selected':'')}><label className="employee-machine-check"><input type="checkbox" checked={checked} disabled={busy||form.allSkills} onChange={e=>toggleSkill(m.key,e.target.checked)}/><span><strong>{m.label}</strong>{m.inSheet&&<small>Usada na ficha técnica</small>}</span></label>{checked&&<label className="employee-skill-level"><span>Nível de habilidade</span><select aria-label={'Nível de habilidade em '+m.label} value={form.levels[m.key]??''} disabled={busy} onChange={e=>setLevel(m.key,e.target.value)}><option value="">Não avaliada</option>{SKILL_LEVELS.map(n=><option key={n} value={n}>{n}%</option>)}</select></label>}</div>})}</div>
+ <div className="employee-machine-grid employee-rated-grid">{filteredMachines.map(m=>{const checked=form.allSkills||form.skills.includes(m.key);return <div key={m.key} className={'employee-machine-option employee-rated-option'+(checked?' selected':'')}><label className="employee-machine-check"><input type="checkbox" checked={checked} disabled={busy||form.allSkills} onChange={e=>toggleSkill(m.key,e.target.checked)}/><span><strong>{m.label}</strong>{registeredMachines.some(x=>skillKey(x.nome)===m.key)?<small>Cadastrada · {registeredMachines.filter(x=>skillKey(x.nome)===m.key).map(x=>x.codigo).join(', ')}</small>:m.inSheet&&<small>Usada na ficha técnica</small>}</span></label>{checked&&<label className="employee-skill-level"><span>Nível de habilidade</span><select aria-label={'Nível de habilidade em '+m.label} value={form.levels[m.key]??''} disabled={busy} onChange={e=>setLevel(m.key,e.target.value)}><option value="">Não avaliada</option>{SKILL_LEVELS.map(n=><option key={n} value={n}>{n}%</option>)}</select></label>}</div>})}</div>
  {!filteredMachines.length&&<p>Nenhuma máquina encontrada.</p>}
  <details><summary>Adicionar outra máquina ou habilidade</summary><div className="capacity-actions"><label><span>Nome exato da máquina na Ficha Técnica</span><input value={skill} maxLength={100} disabled={busy} placeholder="Ex.: máquina especial" onChange={e=>setSkill(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addSkill()}}/></label><button className="secondary-button" disabled={busy||!skill.trim()} onClick={addSkill}>Adicionar</button></div></details>
  <p className="helper-text">Não informe dados sensíveis neste ambiente de testes.</p>{error&&<p role="alert" className="form-error">{error}</p>}<div className="employee-dialog-footer"><button className="secondary-button" disabled={busy} onClick={close}>Cancelar</button><button className="primary-button" disabled={busy||!form.nome.trim()} onClick={()=>void save()}><Save size={16}/> {busy?'Salvando...':'Salvar funcionário'}</button></div></section></dialog>}

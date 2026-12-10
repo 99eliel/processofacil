@@ -3,7 +3,7 @@ export const PROJECT_ROADMAP = [
   { id: 'pop', title: 'POP', status: 'atual' },
   { id: 'oficinas', title: 'Oficinas', status: 'proxima' },
   { id: 'ordens-producao', title: 'Ordem de Produção', status: 'planejada' },
-  { id: 'funcionarios', title: 'Funcionários', status: 'atual' },
+  { id: 'funcionarios', title: 'Máquinas e Funcionários', status: 'atual' },
   { id: 'carga', title: 'Carga Máquina e Mão de Obra', status: 'atual' },
   { id: 'qualidade', title: 'Qualidade', status: 'planejada' },
   { id: 'realidade-aumentada', title: 'Realidade Aumentada', status: 'planejada' },

@@ -207,6 +207,7 @@ export type TechnicalOperation = {
   descricao: string
   maquina: string
   maquinaId?: string
+  maquinaCodigo?: string
   equipeId?: string
   equipeNome?: string
   regulagem: string
