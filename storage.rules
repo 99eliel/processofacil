@@ -1,15 +1,20 @@
+// Exemplo de configuração privada para anexos do Processo Fácil.
+// Use em conjunto com firestore.production.rules, nunca com regras públicas do workspace.
 rules_version = '2';
-
 service firebase.storage {
   match /b/{bucket}/o {
-    match /empresas/principal/{allPaths=**} {
-      allow read: if true;
-      allow write: if request.resource == null
-        || request.resource.size < 130 * 1024 * 1024;
+    function member(companyId) {
+      return request.auth != null &&
+        firestore.get(/databases/(default)/documents/empresas/$(companyId)).data.get('ativo',true) == true &&
+        firestore.exists(/databases/(default)/documents/empresas/$(companyId)/membros/$(request.auth.uid)) &&
+        firestore.get(/databases/(default)/documents/empresas/$(companyId)/membros/$(request.auth.uid)).data.ativo == true;
     }
-
-    match /{allPaths=**} {
-      allow read, write: if false;
+    match /empresas/{companyId}/{allPaths=**} {
+      allow read: if member(companyId);
+      allow write: if member(companyId) &&
+        firestore.get(/databases/(default)/documents/empresas/$(companyId)/membros/$(request.auth.uid)).data.perfis.hasAny(['admin','engenharia']) &&
+        (request.resource == null || request.resource.size < 130 * 1024 * 1024);
     }
+    match /{allPaths=**} { allow read, write: if false; }
   }
 }

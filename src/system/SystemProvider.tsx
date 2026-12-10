@@ -81,7 +81,8 @@ type SystemContextValue = {
 const SystemContext = createContext<SystemContextValue | null>(null)
 
 const WORKSPACE_ID = 'principal'
-const SECURE_MODE = import.meta.env.VITE_REQUIRE_AUTH === 'true'
+// Authentication is mandatory from the pilot onward.
+const SECURE_MODE = true
 const SYSTEM_USER: SystemUser = {
   uid: 'operador-local',
   displayName: 'Operador principal',

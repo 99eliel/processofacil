@@ -13,7 +13,7 @@ service firebase.storage {
       allow read: if member(companyId);
       allow write: if member(companyId) &&
         firestore.get(/databases/(default)/documents/empresas/$(companyId)/membros/$(request.auth.uid)).data.perfis.hasAny(['admin','engenharia']) &&
-        (request.resource == null || request.resource.size < 25 * 1024 * 1024);
+        (request.resource == null || request.resource.size < 130 * 1024 * 1024);
     }
     match /{allPaths=**} { allow read, write: if false; }
   }
