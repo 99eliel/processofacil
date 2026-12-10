@@ -322,6 +322,12 @@ export default function TechnicalSheetsPage({
 
   const save = async () => {
     if (!empresaId || !user || !editor) return
+    const unnamed = editor.operacoes.findIndex(operation => !operation.nome.trim())
+    if (unnamed >= 0) {
+      const operation=editor.operacoes[unnamed]
+      setLocalError('Informe o nome da operação '+(operation.codigo||String((unnamed+1)*10))+' antes de continuar.')
+      return
+    }
     setBusy(true)
     setLocalError('')
     try {
@@ -338,6 +344,12 @@ export default function TechnicalSheetsPage({
 
   const submit = async () => {
     if (!empresaId || !user || !editor) return
+    const unnamed = editor.operacoes.findIndex(operation => !operation.nome.trim())
+    if (unnamed >= 0) {
+      const operation=editor.operacoes[unnamed]
+      setLocalError('Informe o nome da operação '+(operation.codigo||String((unnamed+1)*10))+' antes de continuar.')
+      return
+    }
     if (editor.numero > 1 && !editor.motivoRevisao?.trim()) {
       setLocalError('Informe o motivo da revisão antes de enviar para validação.')
       return

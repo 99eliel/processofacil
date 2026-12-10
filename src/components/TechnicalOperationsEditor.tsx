@@ -10,7 +10,6 @@ import {
   ListChecks,
   Loader2,
   Plus,
-  Pencil,
   Trash2,
   Video,
 } from 'lucide-react'
@@ -58,7 +57,6 @@ export default function TechnicalOperationsEditor({
   const {items: pops, error: popError} = useTenantCollection<PopRecord>(empresaId, 'pops', 'name')
   const publishedPops = pops.filter(p => p.status === 'published')
   const [expanded, setExpanded] = useState<string | null>(editor.operacoes[0]?.id ?? null)
-  const [editingTitle, setEditingTitle] = useState<{ id: string; original: string } | null>(null)
   const [uploading, setUploading] = useState('')
 
   const update = (id: string, patch: Partial<TechnicalOperation>) => {
@@ -74,7 +72,6 @@ export default function TechnicalOperationsEditor({
     const next = emptyOperation(editor.operacoes.length + 1)
     setEditor({ ...editor, operacoes: [...editor.operacoes, next] })
     setExpanded(next.id)
-    setEditingTitle({ id: next.id, original: '' })
   }
 
   const remove = async (operation: TechnicalOperation) => {
@@ -93,7 +90,6 @@ export default function TechnicalOperationsEditor({
         .filter((item) => item.id !== operation.id)
         .map((item, index) => ({ ...item, ordem: index + 1 })),
     })
-    if (editingTitle?.id === operation.id) setEditingTitle(null)
   }
 
   const move = (index: number, direction: -1 | 1) => {
@@ -166,7 +162,7 @@ export default function TechnicalOperationsEditor({
 
     <p className="helper-text">
       Cada operação concentra máquina, regulagem, tempo, instrução principal, fotos e vídeo.
-      Para alterar o nome, clique no lápis ao lado do título. A equipe pode ser definida no Planejamento.
+      Abra a operação para preencher ou editar seu nome no primeiro campo. O nome é obrigatório. A equipe pode ser definida no Planejamento.
     </p>
 
     {editor.operacoes.length === 0 ? (
@@ -182,54 +178,17 @@ export default function TechnicalOperationsEditor({
           return <article className="operation-editor-card" key={operation.id}>
             <div className="operation-editor-summary">
               <span className="operation-order">{operation.codigo || String((index + 1) * 10)}</span>
-              {editingTitle?.id === operation.id && editable ? (
-                <div className="operation-title-editor">
-                  <input
-                    autoFocus
-                    aria-label="Nome da operação"
-                    placeholder="Digite o nome da operação"
-                    value={operation.nome}
-                    maxLength={150}
-                    onChange={(event) => update(operation.id, { nome: event.target.value })}
-                    onBlur={() => setEditingTitle(null)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault()
-                        event.currentTarget.blur()
-                      } else if (event.key === 'Escape') {
-                        update(operation.id, { nome: editingTitle.original })
-                        setEditingTitle(null)
-                      }
-                    }}
-                  />
-                  <small>Digite o nome e pressione Enter para concluir.</small>
-                </div>
-              ) : (
-                <div className="operation-title-wrapper">
-                  <button
-                    type="button"
-                    className="operation-title-button"
-                    onClick={() => setExpanded(isExpanded ? null : operation.id)}
-                  >
-                    <strong>{operation.nome || 'Operação sem nome'}</strong>
-                    <small>
-                      {operation.maquina || 'Máquina não definida'}
-                      {operation.tempoPadraoMin != null ? ` · ${operation.tempoPadraoMin} min` : ''}
-                      {operation.midias.some((item) => item.tipo === 'video') ? ' · vídeo' : ''}
-                    </small>
-                  </button>
-                  {editable && <button
-                    type="button"
-                    className="operation-title-edit-button"
-                    aria-label={`Editar nome da operação ${operation.nome || 'sem nome'}`}
-                    title="Editar nome no título"
-                    onClick={() => {
-                      setExpanded(operation.id)
-                      setEditingTitle({ id: operation.id, original: operation.nome })
-                    }}
-                  ><Pencil size={14} /></button>}
-                </div>
-              )}
+              <div className="operation-title-wrapper">
+                <button type="button" className="operation-title-button" aria-expanded={isExpanded} onClick={() => setExpanded(isExpanded ? null : operation.id)}>
+                  <strong>{operation.nome.trim() || 'Operação sem nome'}</strong>
+                  <small>
+                    {operation.maquina || 'Máquina não definida'}
+                    {operation.tempoPadraoMin != null ? ` · ${operation.tempoPadraoMin} min` : ''}
+                    {operation.midias.some(item => item.tipo === 'video') ? ' · vídeo' : ''}
+                    {!operation.nome.trim() && ' · Nome obrigatório'}
+                  </small>
+                </button>
+              </div>
               {editable && <div className="operation-order-actions">
                 <button type="button" onClick={() => move(index, -1)} disabled={index === 0}><ChevronUp size={14} /></button>
                 <button type="button" onClick={() => move(index, 1)} disabled={index === editor.operacoes.length - 1}><ChevronDown size={14} /></button>
@@ -246,6 +205,7 @@ export default function TechnicalOperationsEditor({
 
             {isExpanded && <div className="operation-editor-body">
               <div className="form-grid operation-fields">
+                <label className="span-2 operation-name-field"><span>NOME DA OPERAÇÃO *</span><input autoFocus={editable && !operation.nome.trim()} aria-label="Nome da operação" aria-invalid={editable && !operation.nome.trim()} required maxLength={150} disabled={!editable} value={operation.nome} onChange={event => update(operation.id, {nome:event.target.value.toLocaleUpperCase('pt-BR')})} placeholder="EX.: FECHAR OS OMBROS"/>{editable && !operation.nome.trim() && <small className="helper-text">Informe o nome antes de salvar a ficha.</small>}</label>
                 <label><span>Código / nº</span><input value={operation.codigo} disabled={!editable} onChange={(event) => update(operation.id, { codigo: event.target.value })} placeholder="Ex.: 30" /></label>
                 <label><span>Máquina</span><input value={operation.maquina} disabled={!editable} onChange={(event) => update(operation.id, { maquina: event.target.value })} placeholder="Ex.: Overlock 5 fios" /></label>
                 <label><span>Ferramenta / acessório</span><input value={operation.ferramenta} disabled={!editable} onChange={(event) => update(operation.id, { ferramenta: event.target.value })} placeholder="Ex.: Aparelho de viés" /></label>
