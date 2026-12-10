@@ -14,7 +14,7 @@ import {
   writeBatch,
 } from 'firebase/firestore'
 import { db, auth } from '../firebase/config'
-import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
+import { onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth'
 import { normalizeProfiles,validCompanyCode } from '../domain/accessProfiles'
 import type {
   Company,
@@ -70,7 +70,8 @@ type SystemContextValue = {
   refreshSystem: () => Promise<void>
   secureMode: boolean
   authenticated: boolean
-  signInGoogle: () => Promise<void>
+  signInEmail: (email:string,password:string) => Promise<void>
+  resetPassword: (email:string)=>Promise<void>
   signOutUser: () => Promise<void>
   platformAdmin: boolean
   companyCode: string
@@ -160,7 +161,7 @@ export function SystemProvider({ children }: { children: ReactNode }) {
     const raw=settingsSnap.exists()?settingsSnap.data() as Partial<CompanySettings>:{}
     setSettings({...defaultSettings,...raw,modulos:{...defaultModules,...(raw.modulos??{})},unidades:Array.isArray(raw.unidades)?raw.unidades:defaultSettings.unidades})
   }
-  const boot=async(code=selectedCode.current)=>{
+  const boot=async(code=selectedCode.current,discover=false)=>{
     const token=++sequence.current
     setLoading(true);setError('');setActiveCompany(null);setSettings(defaultSettings)
     try{
@@ -170,6 +171,17 @@ export function SystemProvider({ children }: { children: ReactNode }) {
         const platform=await getDoc(doc(db,'administradoresPlataforma',fb.uid))
         if(sequence.current!==token)return
         setPlatformAdmin(platform.exists()&&platform.data().ativo===true)
+        if(discover){
+          const profile=await getDoc(doc(db,'usuarios',fb.uid))
+          if(sequence.current!==token)return
+          const preferred=profile.data()?.empresaPadrao
+          if(typeof preferred==='string'&&validCompanyCode(preferred)){
+            const current=await getDoc(doc(db,'empresas',code,'membros',fb.uid))
+            if(sequence.current!==token)return
+            if(!current.exists()||current.data().ativo!==true||!normalizeProfiles(current.data().perfis).length)code=preferred
+          }
+        }
+        selectedCode.current=code;setCompanyCode(code)
         const member=await getDoc(doc(db,'empresas',code,'membros',fb.uid))
         if(sequence.current!==token)return
         const roles=normalizeProfiles(member.data()?.perfis)
@@ -188,7 +200,7 @@ export function SystemProvider({ children }: { children: ReactNode }) {
       setSignedUser(fb?{uid:fb.uid,displayName:fb.displayName||fb.email||'Usuário',email:fb.email,isAnonymous:false}:null)
       let code=WORKSPACE_ID
       if(fb)try{const stored=localStorage.getItem('pf-company-'+fb.uid);if(stored&&validCompanyCode(stored))code=stored}catch{/* opcional */}
-      selectedCode.current=code;setCompanyCode(code);void boot(code)
+      selectedCode.current=code;setCompanyCode(code);void boot(code,true)
     },reason=>{setError(reason.message);setLoading(false)})
     return ()=>{sequence.current++;unsubscribe()}
   },[])
@@ -199,10 +211,14 @@ export function SystemProvider({ children }: { children: ReactNode }) {
   }
   const refreshActiveCompany=async()=>{await loadCompany(selectedCode.current,sequence.current)}
   const refreshSystem=async()=>{await boot()}
-  const signInGoogle=async()=>{
+  const signInEmail=async(email:string,password:string)=>{
     setError('')
-    try{await signInWithPopup(auth,new GoogleAuthProvider())}
-    catch(e){setError(e instanceof Error?e.message:'Não foi possível entrar com Google.')}
+    try{await signInWithEmailAndPassword(auth,email.trim(),password)}
+    catch{setError('Não foi possível entrar. Confira o e-mail, a senha e a autorização de acesso.')}
+  }
+  const resetPassword=async(email:string)=>{
+    auth.languageCode='pt-BR'
+    await sendPasswordResetEmail(auth,email.trim())
   }
   const signOutUser=async()=>{await signOut(auth)}
 
@@ -217,7 +233,7 @@ export function SystemProvider({ children }: { children: ReactNode }) {
     refreshSystem,
     secureMode:SECURE_MODE,
     authenticated:SECURE_MODE?Boolean(signedUser):true,
-    signInGoogle,
+    signInEmail,resetPassword,
     signOutUser,platformAdmin,companyCode,selectCompany,
   }), [loading,error,activeCompany,settings,signedUser,membership,platformAdmin,companyCode])
 

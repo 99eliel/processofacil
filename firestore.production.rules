@@ -111,6 +111,14 @@ service cloud.firestore {
       }
     }
     match /administradoresPlataforma/{uid} { allow get: if authenticated() && request.auth.uid == uid; allow list,write: if false; }
+    // Default company is only a navigation hint; membership is still checked for every protected read/write.
+    match /usuarios/{uid} {
+      allow get: if authenticated() && (request.auth.uid == uid || platformAdmin());
+      allow create: if platformAdmin() && request.resource.data.keys().hasOnly(['empresaPadrao','criadoEm']) &&
+        request.resource.data.empresaPadrao is string &&
+        existsAfter(/databases/$(database)/documents/empresas/$(request.resource.data.empresaPadrao)/membros/$(uid));
+      allow list,update,delete: if false;
+    }
     match /usuarios/{uid}/{nested=**} {
       allow read, write: if false;
     }
