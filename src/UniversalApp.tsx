@@ -138,7 +138,7 @@ export default function App() {
             <li><strong>Imprimir:</strong> abra a ficha e clique em Ficha para impressão / PDF.</li>
           </ol>
           <p className="pf-ft-only-security"><ShieldAlert size={16}/>
-            O ambiente principal de testes ainda não possui autenticação individual segura. Não utilize dados confidenciais.</p>
+            {system.secureMode?'Acesso individual por empresa. Utilize somente os dados autorizados para sua função.':'O ambiente principal de testes ainda não possui autenticação individual segura. Não utilize dados confidenciais.'}</p>
           <button type="button" className="primary-button" onClick={() => setHelpOpen(false)}>Entendi</button>
         </div>
       </section>

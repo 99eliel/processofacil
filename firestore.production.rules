@@ -4,11 +4,14 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function authenticated() { return request.auth != null; }
+    function platformAdmin() { return authenticated() && exists(/databases/$(database)/documents/administradoresPlataforma/$(request.auth.uid)) && get(/databases/$(database)/documents/administradoresPlataforma/$(request.auth.uid)).data.ativo == true; }
+    function activeCompany(companyId) { return exists(/databases/$(database)/documents/empresas/$(companyId)) && get(/databases/$(database)/documents/empresas/$(companyId)).data.get('ativo',true) == true; }
+    function validMember(companyId) { return request.resource.data.empresaId == companyId && request.resource.data.ativo is bool && request.resource.data.perfis is list && request.resource.data.perfis.size() > 0 && request.resource.data.perfis.hasOnly(['admin','engenharia','pcp','operador','qualidade','consulta']); }
     function memberPath(companyId) {
       return /databases/$(database)/documents/empresas/$(companyId)/membros/$(request.auth.uid);
     }
     function isMember(companyId) {
-      return authenticated() && exists(memberPath(companyId)) &&
+      return authenticated() && activeCompany(companyId) && exists(memberPath(companyId)) &&
         get(memberPath(companyId)).data.ativo == true;
     }
     function hasRole(companyId, role) {
@@ -42,13 +45,19 @@ service cloud.firestore {
       );
     }
     match /empresas/{companyId} {
-      allow get, list: if isMember(companyId);
-      allow create, delete: if false;
-      allow update: if admin(companyId);
+      allow get: if platformAdmin() || isMember(companyId);
+      allow list: if platformAdmin();
+      allow create: if platformAdmin();
+      allow delete: if false;
+      allow update: if platformAdmin() || admin(companyId);
       match /membros/{uid} {
-        allow get: if (authenticated() && request.auth.uid == uid) || admin(companyId);
-        allow list: if admin(companyId);
-        allow create, update, delete: if admin(companyId);
+        allow get: if (authenticated() && request.auth.uid == uid) || admin(companyId) || platformAdmin();
+        allow list: if admin(companyId) || platformAdmin();
+        allow create, update: if (platformAdmin() || (admin(companyId) && request.auth.uid != uid)) && validMember(companyId) && existsAfter(/databases/$(database)/documents/empresas/$(companyId));
+        allow delete: if false;
+      }
+      match /configuracoes/{docId} {
+        allow create: if platformAdmin() && !exists(/databases/$(database)/documents/empresas/$(companyId)) && existsAfter(/databases/$(database)/documents/empresas/$(companyId));
       }
       match /auditoria/{docId} {
         allow read: if isMember(companyId);
@@ -96,11 +105,12 @@ service cloud.firestore {
       }
       match /{coll}/{docId}/{nested=**} {
         allow read: if isMember(companyId) && coll != 'membros';
-        allow create, update: if coll != 'membros' && coll != 'produtos' && coll != 'pops' && coll != 'popTimeMarkers' &&
+        allow create, update: if coll != 'membros' && coll != 'produtos' && coll != 'pops' && coll != 'popTimeMarkers' && coll != 'auditoria' && coll != 'inspecoes' &&
           writable(companyId,coll);
         allow delete: if false;
       }
     }
+    match /administradoresPlataforma/{uid} { allow get: if authenticated() && request.auth.uid == uid; allow list,write: if false; }
     match /usuarios/{uid}/{nested=**} {
       allow read, write: if false;
     }

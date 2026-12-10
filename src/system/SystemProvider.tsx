@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -14,6 +15,7 @@ import {
 } from 'firebase/firestore'
 import { db, auth } from '../firebase/config'
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
+import { normalizeProfiles,validCompanyCode } from '../domain/accessProfiles'
 import type {
   Company,
   CompanyMembership,
@@ -70,6 +72,9 @@ type SystemContextValue = {
   authenticated: boolean
   signInGoogle: () => Promise<void>
   signOutUser: () => Promise<void>
+  platformAdmin: boolean
+  companyCode: string
+  selectCompany: (code:string)=>Promise<void>
 }
 
 const SystemContext = createContext<SystemContextValue | null>(null)
@@ -140,90 +145,60 @@ export function SystemProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<CompanySettings>(defaultSettings)
   const [signedUser, setSignedUser] = useState<SystemUser | null>(null)
   const [membership, setMembership] = useState<CompanyMembership>(SYSTEM_MEMBERSHIP)
+  const [platformAdmin,setPlatformAdmin]=useState(false)
+  const [companyCode,setCompanyCode]=useState(WORKSPACE_ID)
+  const sequence=useRef(0)
+  const selectedCode=useRef(WORKSPACE_ID)
 
-  const loadCompany = async () => {
+  const loadCompany = async (code:string,token:number) => {
     const [companySnap, settingsSnap] = await Promise.all([
-      getDoc(doc(db, 'empresas', WORKSPACE_ID)),
-      getDoc(doc(db, 'empresas', WORKSPACE_ID, 'configuracoes', 'geral')),
+      getDoc(doc(db,'empresas',code)),getDoc(doc(db,'empresas',code,'configuracoes','geral'))
     ])
-
-    if (!companySnap.exists()) {
-      throw new Error('O ambiente principal não foi encontrado no Firestore.')
-    }
-
-    setActiveCompany({ id: companySnap.id, ...companySnap.data() } as Company)
-
-    if (settingsSnap.exists()) {
-      const raw = settingsSnap.data() as Partial<CompanySettings>
-      setSettings({
-        ...defaultSettings,
-        ...raw,
-        modulos: { ...defaultModules, ...(raw.modulos ?? {}) },
-        unidades: Array.isArray(raw.unidades) ? raw.unidades : defaultSettings.unidades,
-      })
-    } else {
-      setSettings(defaultSettings)
-    }
+    if(!companySnap.exists()||companySnap.data().ativo===false)throw Error('Empresa não encontrada ou inativa.')
+    if(sequence.current!==token)return
+    setActiveCompany({...companySnap.data(),id:companySnap.id} as Company)
+    const raw=settingsSnap.exists()?settingsSnap.data() as Partial<CompanySettings>:{}
+    setSettings({...defaultSettings,...raw,modulos:{...defaultModules,...(raw.modulos??{})},unidades:Array.isArray(raw.unidades)?raw.unidades:defaultSettings.unidades})
   }
-
-  const boot = async () => {
-    setLoading(true)
-    setError('')
-    try {
-      if (SECURE_MODE) {
-        const fb = auth.currentUser
-        if (!fb) {
-          setActiveCompany(null)
-          setSignedUser(null)
-          return
-        }
-        const memberRef=doc(db,'empresas',WORKSPACE_ID,'membros',fb.uid)
-        const memberSnap=await getDoc(memberRef)
-        if(!memberSnap.exists()||!memberSnap.data().ativo)
-          throw new Error('Este usuário não está cadastrado como membro ativo da empresa. Solicite autorização ao administrador.')
-        const roles=memberSnap.data().perfis
-        if(!Array.isArray(roles)||roles.length===0)
-          throw new Error('O cadastro de acesso não contém perfis autorizados.')
-        setMembership({empresaId:WORKSPACE_ID,nomeFantasia:'Ambiente Principal',
-          ...(memberSnap.data() as Partial<CompanyMembership>),perfis:roles,ativo:true} as CompanyMembership)
-      }else{
-        await ensureWorkspace()
-      }
-      await loadCompany()
-    } catch (reason) {
-      console.error('Falha no bootstrap do Processo Fácil:', reason)
-      const message = reason instanceof Error ? reason.message : 'Não foi possível iniciar o ambiente principal.'
-      if (!SECURE_MODE && (message.toLowerCase().includes('permission-denied') || message.toLowerCase().includes('missing or insufficient permissions'))) {
-        setError('O sistema já está sem autenticação, mas as regras do Firestore ainda bloqueiam o workspace principal. Publique o firestore.rules atualizado do repositório.')
-      } else {
-        setError(message)
-      }
-    } finally {
-      setLoading(false)
-    }
+  const boot=async(code=selectedCode.current)=>{
+    const token=++sequence.current
+    setLoading(true);setError('');setActiveCompany(null);setSettings(defaultSettings)
+    try{
+      if(SECURE_MODE){
+        const fb=auth.currentUser
+        if(!fb){setPlatformAdmin(false);setSignedUser(null);return}
+        const platform=await getDoc(doc(db,'administradoresPlataforma',fb.uid))
+        if(sequence.current!==token)return
+        setPlatformAdmin(platform.exists()&&platform.data().ativo===true)
+        const member=await getDoc(doc(db,'empresas',code,'membros',fb.uid))
+        if(sequence.current!==token)return
+        const roles=normalizeProfiles(member.data()?.perfis)
+        if(!member.exists()||member.data().ativo!==true||!roles.length)throw Error('Acesso não autorizado para esta empresa. Informe o código correto ou solicite autorização.')
+        setMembership({empresaId:code,nomeFantasia:code,perfis:roles,ativo:true})
+      }else{await ensureWorkspace();code=WORKSPACE_ID}
+      await loadCompany(code,token)
+      if(sequence.current===token&&SECURE_MODE&&auth.currentUser)try{localStorage.setItem('pf-company-'+auth.currentUser.uid,code)}catch{/* armazenamento opcional */}
+    }catch(reason){if(sequence.current===token)setError(reason instanceof Error?reason.message:String(reason))}
+    finally{if(sequence.current===token)setLoading(false)}
   }
-
-  useEffect(() => {
-    if (!SECURE_MODE) { void boot(); return }
-    return onAuthStateChanged(auth, (fb) => {
-      setSignedUser(fb ? {
-        uid:fb.uid,displayName:fb.displayName||fb.email||'Usuário',
-        email:fb.email,isAnonymous:false,
-      } : null)
-      void boot()
-    }, (reason) => {
-      setError(reason instanceof Error?reason.message:'Não foi possível verificar a autenticação.')
-      setLoading(false)
-    })
-  }, [])
-
-  const refreshActiveCompany = async () => {
-    await loadCompany()
+  useEffect(()=>{
+    if(!SECURE_MODE){void boot();return ()=>{sequence.current++}}
+    const unsubscribe=onAuthStateChanged(auth,fb=>{
+      sequence.current++;setActiveCompany(null);setPlatformAdmin(false);setMembership({...SYSTEM_MEMBERSHIP,perfis:[],ativo:false})
+      setSignedUser(fb?{uid:fb.uid,displayName:fb.displayName||fb.email||'Usuário',email:fb.email,isAnonymous:false}:null)
+      let code=WORKSPACE_ID
+      if(fb)try{const stored=localStorage.getItem('pf-company-'+fb.uid);if(stored&&validCompanyCode(stored))code=stored}catch{/* opcional */}
+      selectedCode.current=code;setCompanyCode(code);void boot(code)
+    },reason=>{setError(reason.message);setLoading(false)})
+    return ()=>{sequence.current++;unsubscribe()}
+  },[])
+  const selectCompany=async(code:string)=>{
+    const next=code.trim().toLowerCase()
+    if(!SECURE_MODE||!validCompanyCode(next)){setError('Informe um código de empresa válido.');return}
+    selectedCode.current=next;setCompanyCode(next);await boot(next)
   }
-
-  const refreshSystem = async () => {
-    await boot()
-  }
+  const refreshActiveCompany=async()=>{await loadCompany(selectedCode.current,sequence.current)}
+  const refreshSystem=async()=>{await boot()}
   const signInGoogle=async()=>{
     setError('')
     try{await signInWithPopup(auth,new GoogleAuthProvider())}
@@ -243,8 +218,8 @@ export function SystemProvider({ children }: { children: ReactNode }) {
     secureMode:SECURE_MODE,
     authenticated:SECURE_MODE?Boolean(signedUser):true,
     signInGoogle,
-    signOutUser,
-  }), [loading,error,activeCompany,settings,signedUser,membership])
+    signOutUser,platformAdmin,companyCode,selectCompany,
+  }), [loading,error,activeCompany,settings,signedUser,membership,platformAdmin,companyCode])
 
   return <SystemContext.Provider value={value}>{children}</SystemContext.Provider>
 }

@@ -127,8 +127,9 @@ export default function TechnicalSheetsPage({
   const [quickProductColor, setQuickProductColor] = useState('')
 
   const selectedProduct = products.find((item) => item.codigo === selectedProductCode && !item.excluido)
-  const editable = editor?.status === 'rascunho'
-  const canPublish = (auth.activeMembership?.perfis ?? []).some((role) => ['admin', 'ppcp', 'planejamento'].includes(role))
+  const canEditSheet=auth.activeMembership.perfis.some(r=>['admin','engenharia'].includes(r))
+  const editable = canEditSheet && editor?.status === 'rascunho'
+  const canPublish = (auth.activeMembership?.perfis ?? []).some((role) => ['admin'].includes(role))
   const visibleSummaries = useMemo(() => {
     const visibleCodes = new Set(products.filter((product) => !product.excluido).map((product) => product.codigo))
     return summaries.filter((summary) => visibleCodes.has(summary.produtoCodigo))
@@ -785,9 +786,9 @@ export default function TechnicalSheetsPage({
           <button className="secondary-button print-hidden" onClick={() => setPrintPreview(true)}><Printer size={16} /> Ficha para impressão / PDF</button>
           {editable && <button className="secondary-button" onClick={save} disabled={busy}><Save size={16} /> Salvar</button>}
           {editable && <button className="primary-button" onClick={submit} disabled={busy}><Send size={16} /> Enviar validação</button>}
-          {editor.status === 'em_validacao' && <button className="secondary-button" onClick={returnToDraft} disabled={busy}>Devolver</button>}
+          {canEditSheet && editor.status === 'em_validacao' && <button className="secondary-button" onClick={returnToDraft} disabled={busy}>Devolver</button>}
           {editor.status === 'em_validacao' && canPublish && <button className="primary-button" onClick={publish} disabled={busy}><ShieldCheck size={16} /> Publicar padrão</button>}
-          {editor.status === 'padrao' && currentProduct && <button className="primary-button" onClick={() => openOrCreate(currentProduct)} disabled={busy}><Plus size={16} /> Nova revisão</button>}
+          {canEditSheet && editor.status === 'padrao' && currentProduct && <button className="primary-button" onClick={() => openOrCreate(currentProduct)} disabled={busy}><Plus size={16} /> Nova revisão</button>}
         </div>
       </section>
 
