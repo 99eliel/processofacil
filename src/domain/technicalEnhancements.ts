@@ -17,3 +17,6 @@ export function technicalTotal(r:TechnicalRevision){
 }
 export function technicalSheetUrl(company:string,code:string,rev:number){return window.location.origin+window.location.pathname+'#/ficha?'+new URLSearchParams({empresa:company,produto:code,rev:String(rev)}).toString()}
 export function dateBR(value:string|undefined){return value&&/^\d{4}-\d{2}-\d{2}$/.test(value)?value.split('-').reverse().join('/'):value||'—'}
+
+/** Standard times are displayed in minutes, always with two decimal places. */
+export function formatStandardMinutes(value:number|null|undefined){return typeof value==='number'&&Number.isFinite(value)?value.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false}):'—'}

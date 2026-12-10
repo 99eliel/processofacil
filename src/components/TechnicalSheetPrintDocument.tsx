@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import IndustrialSheet from './IndustrialSheet'
-import {operationTimeSummary} from '../domain/technicalEnhancements'
+import {operationTimeSummary,formatStandardMinutes} from '../domain/technicalEnhancements'
 import AnnotatedPhoto from './AnnotatedPhoto'
 import companyLogo from '../company-logo.svg'
 import { createPortal } from 'react-dom'
@@ -265,7 +265,7 @@ export default function TechnicalSheetPrintDocument({
         {hasDna && <Section title="DNA do produto">
           <div className="pf-pdf-dna">
             {operationTimes.count>0 && <div><small>{totalTime===null?'Tempo padrão parcial (incompleto)':'Tempo padrão total'}</small>
-              <strong>{numberBR(totalTime??operationTimes.partial)} min</strong>{operationTimes.missing>0&&<small>{operationTimes.missing} operação(ões) sem tempo válido</small>}</div>}
+              <strong>{formatStandardMinutes(totalTime??operationTimes.partial)} min</strong>{operationTimes.missing>0&&<small>{operationTimes.missing} operação(ões) sem tempo válido</small>}</div>}
             {revision.dnaProduto.nivelDificuldade && <div>
               <small>Nível de dificuldade</small>
               <strong>{difficultyLabel(revision.dnaProduto.nivelDificuldade)}</strong>
@@ -298,11 +298,11 @@ export default function TechnicalSheetPrintDocument({
               <td>{operation.aparelhoCodigo || '—'}</td>
               <td>{operation.regulagem || '—'}</td>
               <td>{operation.tempoPadraoMin === null ? '—' :
-                numberBR(operation.tempoPadraoMin) + ' min'}</td>
+                formatStandardMinutes(operation.tempoPadraoMin) + ' min'}</td>
             </tr>)}</tbody>
             {totalTime !== null && <tfoot><tr>
               <td colSpan={6}>Tempo padrão total da peça</td>
-              <td>{numberBR(totalTime)} min</td>
+              <td>{formatStandardMinutes(totalTime)} min</td>
             </tr></tfoot>}
           </table>
         </Section>}
