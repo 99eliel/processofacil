@@ -46,6 +46,7 @@ import {
   uploadTechnicalSheetImage,
 } from '../firebase/storageRepository'
 import TechnicalOperationsEditor from '../components/TechnicalOperationsEditor'
+import ConsumptionCutEditor from '../components/ConsumptionCutEditor'
 import BomMaterialPicker from '../components/BomMaterialPicker'
 import QuickMaterialModal from '../components/QuickMaterialModal'
 import TechnicalSheetPrintDocument from '../components/TechnicalSheetPrintDocument'
@@ -901,17 +902,7 @@ export default function TechnicalSheetsPage({
           </div>
         </div>
 
-        <div className="ft-complete-subsection">
-          <h4>Dados de consumo</h4>
-          <div className="form-grid">
-            <label><span>Modelo</span><input disabled={!editable} value={editor.processoCorte.encaixe} onChange={(e) => setEditor({ ...editor, processoCorte: { ...editor.processoCorte, encaixe: e.target.value } })} /></label>
-            <label><span>Grade encaixada</span><input disabled={!editable} value={editor.processoCorte.consumoTecido} onChange={(e) => setEditor({ ...editor, processoCorte: { ...editor.processoCorte, consumoTecido: e.target.value } })} /></label>
-            <label><span>Comprimento do risco</span><input disabled={!editable} value={editor.processoCorte.comprimentoRisco} onChange={(e) => setEditor({ ...editor, processoCorte: { ...editor.processoCorte, comprimentoRisco: e.target.value } })} /></label>
-            <label><span>Consumo</span><input disabled={!editable} value={editor.processoCorte.alturaEnfesto} onChange={(e) => setEditor({ ...editor, processoCorte: { ...editor.processoCorte, alturaEnfesto: e.target.value } })} /></label>
-            <label><span>Largura do tecido</span><input disabled={!editable} value={editor.processoCorte.numeroFolhas} onChange={(e) => setEditor({ ...editor, processoCorte: { ...editor.processoCorte, numeroFolhas: e.target.value } })} /></label>
-            <label><span>Aproveitamento</span><input disabled={!editable} value={editor.processoCorte.perdasPercentual} onChange={(e) => setEditor({ ...editor, processoCorte: { ...editor.processoCorte, perdasPercentual: e.target.value } })} /></label>
-          </div>
-        </div>
+        <ConsumptionCutEditor revision={editor} editable={editable} change={p=>setEditor({...editor,...p})}/>
 
         <div className="ft-complete-subsection">
           <div className="ft-complete-subhead">

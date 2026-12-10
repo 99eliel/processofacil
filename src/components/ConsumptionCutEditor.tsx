@@ -1,0 +1,7 @@
+import type {TechnicalRevision} from '../domain/types'
+import {consumptionCutFields,editConsumptionCut,FIT_OPTIONS} from '../domain/technicalPrintModel'
+export default function ConsumptionCutEditor({revision:r,editable,change}:{revision:TechnicalRevision;editable:boolean;change:(p:Partial<TechnicalRevision>)=>void}){
+ const fields=consumptionCutFields(r)
+ return <div className="ft-complete-subsection"><h4>Consumo/Corte</h4><div className="form-grid">{fields.map(f=><label key={f.key}><span>{f.label}</span>{f.key==='encaixe'?<select aria-label="Tipo de encaixe" disabled={!editable} value={f.value} onChange={e=>change(editConsumptionCut(r,f.key,e.target.value))}><option value="">Selecione</option>{FIT_OPTIONS.map(v=><option key={v} value={v}>{v}</option>)}{f.value&&!FIT_OPTIONS.some(v=>v===f.value)&&<option value={f.value} disabled>{f.value} (cadastro anterior)</option>}</select>:<input disabled={!editable} value={f.value} onChange={e=>change(editConsumptionCut(r,f.key,e.target.value))}/>}
+ {f.conflict&&<small className="helper-text">Valor diferente no corte anterior: {f.conflict}. {editable&&<button type="button" className="secondary-button compact" onClick={()=>change(editConsumptionCut(r,f.key,f.conflict))}>Usar valor do corte</button>} {editable&&<button type="button" className="secondary-button compact" onClick={()=>change(editConsumptionCut(r,f.key,f.value))}>Manter valor atual</button>}</small>}</label>)}</div></div>
+}

@@ -9,7 +9,7 @@ import type {
   BomLine, Company, Material, Product, TechnicalProductImage, TechnicalRevision,
 } from '../domain/types'
 import {
-  buildConsumptionPrintRows,
+  buildConsumptionCutPrintRows,
   buildMaterialPrintDetails,
   formatMaterialConsumption,
 } from '../domain/technicalPrintModel'
@@ -126,7 +126,7 @@ export default function TechnicalSheetPrintDocument({
     ['Encolhimento máximo', fabric.encolhimentoMaximo],
     ['Solidez da cor', fabric.solidezCor],
   ]
-  const consumptionRows = buildConsumptionPrintRows(revision.processoCorte) as InfoRow[]
+  const consumptionRows = buildConsumptionCutPrintRows(revision) as InfoRow[]
   const materialLines = revision.blocos.bom ? (revision.bom ?? []) : []
   const measureRows = revision.blocos.medidas ? (revision.medidas ?? []) : []
   const checklist = revision.blocos.checklist ? (revision.checklist ?? []) : []
@@ -226,7 +226,7 @@ export default function TechnicalSheetPrintDocument({
             {fabricRows.some(([,value]) => value?.trim()) &&
               <Section title="Dados do tecido"><InfoRows rows={fabricRows}/></Section>}
             {consumptionRows.length > 0 &&
-              <Section title="Dados de consumo"><InfoRows rows={consumptionRows}/></Section>}
+              <Section title="Consumo/Corte"><InfoRows rows={consumptionRows}/></Section>}
           </div>}
 
         {materialLines.length > 0 && <Section title="Materiais do Produto" kind="pf-pdf-wide">

@@ -667,6 +667,7 @@ export function copyTechnicalContent(
     responsavelTecnico: source.responsavelTecnico,
     dadosTecido: { ...source.dadosTecido },
     processoCorte: { ...source.processoCorte },
+    corteIndustrial: source.corteIndustrial ? {...source.corteIndustrial} : undefined,
     agulhasLinhas: source.agulhasLinhas.map((item) => ({
       ...item,
       id: crypto.randomUUID(),
