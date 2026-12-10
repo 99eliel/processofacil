@@ -212,13 +212,14 @@ export default function TechnicalSheetsPage({
   }
 
   const openQuickProduct = () => {
+    if(!canEditSheet)return
     resetQuickProduct()
     setLocalError('')
     setProductModal(true)
   }
 
   const createProductAndOpenSheet = async () => {
-    if (!empresaId || !user) return
+    if (!empresaId || !user || !canEditSheet) return
     const description = quickProductDescription.trim()
     if (!description) {
       setLocalError('Informe a descrição do novo produto.')
@@ -282,6 +283,7 @@ export default function TechnicalSheetsPage({
   }
   const openOrCreate = async (product: Product) => {
     if (!empresaId || !user) return
+    if(!canEditSheet){const summary=summaries.find(s=>s.produtoCodigo===product.codigo);if(!summary){setLocalError('Não há ficha disponível para consulta.');return}await openSummary(summary);return}
     setBusy(true)
     setLocalError('')
     try {
@@ -1301,9 +1303,9 @@ export default function TechnicalSheetsPage({
 
     <section className="panel ft-create-panel">
       <div>
-        <span className="section-kicker">Novo passaporte ou nova revisão</span>
-        <h3>Selecione um produto ou cadastre um novo</h3>
-        <p className="helper-text">Se já existir uma revisão em rascunho, ela será reaberta. Se o produto ainda não existir, cadastre-o aqui e a REV 01 será aberta automaticamente.</p>
+        <span className="section-kicker">{canEditSheet?'Novo passaporte ou nova revisão':'Consulta de fichas técnicas'}</span>
+        <h3>{canEditSheet?'Selecione um produto ou cadastre um novo':'Selecione um produto para consultar'}</h3>
+        <p className="helper-text">{canEditSheet?'Se já existir uma revisão em rascunho, ela será reaberta. Se o produto ainda não existir, cadastre-o aqui e a REV 01 será aberta automaticamente.':'Seu perfil permite consultar as fichas existentes, sem criar ou editar revisões.'}</p>
       </div>
       <div className="ft-create-product-actions">
         <div className="inline-form">
@@ -1315,10 +1317,10 @@ export default function TechnicalSheetsPage({
             {busy ? <Loader2 className="spin" size={16} /> : <Plus size={16} />} Abrir ficha
           </button>
         </div>
-        <span className="ft-create-product-divider">ou</span>
+        {canEditSheet&&<><span className="ft-create-product-divider">ou</span>
         <button className="secondary-button ft-new-product-button" type="button" onClick={openQuickProduct}>
           <PackagePlus size={17} /> Cadastrar novo produto
-        </button>
+        </button></>}
         {auth.activeMembership.perfis.some(r=>['admin','engenharia'].includes(r))&&<label className="secondary-button ft-import-button">Importar ficha (.json)<input type="file" accept=".json,application/json" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.currentTarget.value='';if(f)void importFile(f)}}/></label>}
       </div>
     </section>

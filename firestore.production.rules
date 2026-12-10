@@ -72,8 +72,8 @@ service cloud.firestore {
       }
       match /produtos/{code}/revisoes/{revisionId} {
         allow read: if isMember(companyId);
-        allow create: if writable(companyId,'produtos');
-        allow update: if writable(companyId,'produtos') && revisionTransition();
+        allow create: if writable(companyId,'produtos') && request.resource.data.status == 'rascunho';
+        allow update: if writable(companyId,'produtos') && revisionTransition() && (admin(companyId) || !(request.resource.data.status in ['padrao','obsoleta']));
         allow delete: if false;
       }
       match /pops/{popId} {
