@@ -1,11 +1,21 @@
 
 import type {CapacityOperation} from './capacityStudy'
-export type BalanceWorker={id:string;name:string;minutes:number|null;efficiency:number|null;skills:string[];allSkills:boolean;active:boolean}
+export const SKILL_LEVELS=[25,50,75,100] as const
+export type SkillLevel=typeof SKILL_LEVELS[number]
+export type SkillLevels=Record<string,SkillLevel>
+export const isSkillLevel=(n:unknown):n is SkillLevel=>typeof n==='number'&&(SKILL_LEVELS as readonly number[]).includes(n)
+export type BalanceWorker={id:string;name:string;minutes:number|null;efficiency:number|null;skills:string[];skillLevels?:SkillLevels;allSkills:boolean;active:boolean}
 export type LaborAllocation={id:string;operationId:string;workerId:string;quantity:number}
 export type LaborBalance={workers:BalanceWorker[];allocations:LaborAllocation[]}
 export type BalanceContext={target:number;minutes:number;efficiency:number;machines:Record<string,number>;occupancyLimit?:number;occupancyMinimum?:number;nominalMachineTime?:boolean}
 export const emptyLaborBalance=():LaborBalance=>({workers:[],allocations:[]})
 export const skillKey=(s:string)=>s.trim().toLocaleLowerCase('pt-BR')
+/** Missing ratings are not evaluated; never infer a percentage from a legacy checkbox. */
+export function normalizeSkillLevels(raw:unknown,skills:string[],allSkills=false):SkillLevels{
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))return {}
+ const allowed=new Set(skills.map(skillKey))
+ return Object.fromEntries(Object.entries(raw).flatMap(([k,v])=>{const key=skillKey(k);return key&&key.length<=100&&isSkillLevel(v)&&(allSkills||allowed.has(key))?[[key,v] as const]:[]}))
+}
 export const operationSkill=(o:CapacityOperation)=>o.manual?'manual':skillKey(o.machine)
 export const hasSkill=(w:BalanceWorker,o:CapacityOperation)=>w.allSkills||w.skills.includes(operationSkill(o))
 export const workerMinutes=(w:BalanceWorker,c:BalanceContext)=>Math.max(0,(w.minutes??c.minutes)*(w.efficiency??c.efficiency)/100)
@@ -171,9 +181,11 @@ export function setLaborQuantity(b:LaborBalance,operationId:string,workerId:stri
  return {...b,allocations:[...b.allocations.filter(a=>a.operationId!==operationId||a.workerId!==workerId),...(quantity>0?[{id:existing?.id??operationId+'::'+workerId,operationId,workerId,quantity}]:[])]}
 }
 
-export type LaborCatalogWorker={id:string;nome:string;ativo:boolean;habilidadesCapacidade?:string[];todasHabilidadesCapacidade?:boolean}
+export type LaborCatalogWorker={id:string;nome:string;ativo:boolean;habilidadesCapacidade?:string[];niveisHabilidadeCapacidade?:SkillLevels;todasHabilidadesCapacidade?:boolean}
 export function workerFromCatalog(w:LaborCatalogWorker):BalanceWorker{
- return {id:w.id,name:w.nome,minutes:null,efficiency:null,skills:Array.isArray(w.habilidadesCapacidade)?[...new Set(w.habilidadesCapacidade.filter(s=>typeof s==='string').map(skillKey).filter(Boolean))]:[],allSkills:w.todasHabilidadesCapacidade===true,active:w.ativo===true}
+ const skills=Array.isArray(w.habilidadesCapacidade)?[...new Set(w.habilidadesCapacidade.filter(s=>typeof s==='string').map(skillKey).filter(Boolean))]:[]
+ const allSkills=w.todasHabilidadesCapacidade===true
+ return {id:w.id,name:w.nome,minutes:null,efficiency:null,skills,skillLevels:normalizeSkillLevels(w.niveisHabilidadeCapacidade,skills,allSkills),allSkills,active:w.ativo===true}
 }
 export function automaticLaborResult(ops:CapacityOperation[],b:LaborBalance,c:BalanceContext,strategy:BalanceStrategy='equilibrar'){
  const allocations=suggestLabor(ops,b,c,strategy)

@@ -1,7 +1,7 @@
 
 import {collection,doc,runTransaction,serverTimestamp} from 'firebase/firestore'
 import {db} from './config'
-import {skillKey,type BalanceWorker} from '../domain/laborBalance'
+import {skillKey,normalizeSkillLevels,type BalanceWorker} from '../domain/laborBalance'
 
 /** Registers the people independently of any product, keeping existing HR fields. */
 export async function saveLaborCatalog(company:string,uid:string,workers:BalanceWorker[]){
@@ -14,9 +14,9 @@ export async function saveLaborCatalog(company:string,uid:string,workers:Balance
   const refs=workers.map(w=>doc(db,'empresas',company,'colaboradores',w.id))
   const snapshots=await Promise.all(refs.map(ref=>tx.get(ref)))
   workers.forEach((w,i)=>{
-   const fields={nome:names[i],habilidadesCapacidade:[...new Set(w.skills.map(skillKey).filter(Boolean))],todasHabilidadesCapacidade:w.allSkills===true,alteradoEm:serverTimestamp(),alteradoPor:uid}
+   const fields={nome:names[i],habilidadesCapacidade:[...new Set(w.skills.map(skillKey).filter(Boolean))],todasHabilidadesCapacidade:w.allSkills===true,niveisHabilidadeCapacidade:normalizeSkillLevels(w.skillLevels??snapshots[i].data()?.niveisHabilidadeCapacidade,w.skills,w.allSkills),alteradoEm:serverTimestamp(),alteradoPor:uid}
    // Availability in a single plan must not deactivate an employee globally.
-   if(snapshots[i].exists())tx.set(refs[i],fields,{merge:true})
+   if(snapshots[i].exists())tx.update(refs[i],fields)
    else tx.set(refs[i],{...fields,ativo:true,equipeId:'',matricula:'',criadoEm:serverTimestamp(),criadoPor:uid})
   })
   tx.set(doc(collection(db,'empresas',company,'auditoria')),{entidade:'colaborador',entidadeId:'cadastro-capacidade',acao:'cadastro_atualizado',resumo:workers.length+' funcionário(s) do planejamento',uid,em:serverTimestamp()})

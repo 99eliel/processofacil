@@ -35,6 +35,7 @@ export type Collaborator = {
   equipeId: string
   ativo: boolean
   habilidadesCapacidade?: string[]
+  niveisHabilidadeCapacidade?: import('./laborBalance').SkillLevels
   todasHabilidadesCapacidade?: boolean
 }
 export type ResourceUnavailability = {
