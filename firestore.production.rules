@@ -21,7 +21,7 @@ service cloud.firestore {
     function writable(companyId, coll) {
       return admin(companyId) ||
         (coll == 'capacityPlans' && (hasRole(companyId,'engenharia') || hasRole(companyId,'pcp'))) ||
-        ((coll in ['produtos','fichas','materiais','fornecedores','categorias','measurementTemplates','templatesMedidas','pops']) &&
+        ((coll in ['produtos','fichas','materiais','fornecedores','categorias','measurementTemplates','templatesMedidas','pops','nomesProdutos']) &&
           hasRole(companyId,'engenharia')) ||
         ((coll in ['ordensProducao','programacoes','programacaoOperacoes','configuracoesCapacidade',
           'colaboradores','indisponibilidadesRecursos','estudosTempos']) && hasRole(companyId,'pcp')) ||

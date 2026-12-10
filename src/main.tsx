@@ -5,6 +5,7 @@ import App from './App'
 import ErrorBoundary from './components/ErrorBoundary'
 import { SystemProvider } from './system/SystemProvider'
 import SystemGate from './system/SystemGate'
+import {installUppercaseInputs} from './components/uppercaseInputs'
 import './styles.css'
 import './universal.css'
 import './premium.css'
@@ -30,6 +31,7 @@ function cleanupLegacyPwa() {
 }
 
 cleanupLegacyPwa()
+installUppercaseInputs()
 
 const root = document.getElementById('root')
 if (!root) throw new Error('Elemento #root não encontrado')

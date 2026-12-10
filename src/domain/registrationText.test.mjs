@@ -1,0 +1,5 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {registrationName,nameIdentity,duplicateName,shouldUppercaseInput,upperText} from './registrationText.ts'
+test('cadastro uppercase preserva acentos; nomes iguais ignoram acento, caixa e espaços',()=>{assert.equal(registrationName('  camisa   pólo  '),'CAMISA PÓLO');assert.equal(nameIdentity('camisa pólo'),nameIdentity('CAMISA POLO'));assert.equal(duplicateName([{id:'A',descricao:'Camisa Pólo'}],' CAMISA  POLO ').id,'A');assert.equal(duplicateName([{id:'A',descricao:'Camisa Pólo'}],'CAMISA POLO','A'),undefined);assert.equal(upperText('costura\nreta'),'COSTURA\nRETA')})
+test('campos técnicos preservados',()=>{assert.equal(shouldUppercaseInput('text',true,'AbCd'),false);assert.equal(shouldUppercaseInput('url',false,'https://a.test/AbC'),false);assert.equal(shouldUppercaseInput('email',false,'a@b.test'),false);assert.equal(shouldUppercaseInput('password',false,'AbC'),false);assert.equal(shouldUppercaseInput('number',false,'10'),false);assert.equal(shouldUppercaseInput('text',false,'camisa'),true);assert.equal(shouldUppercaseInput('textarea',false,'instrução'),true)})

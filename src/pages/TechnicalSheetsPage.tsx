@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { useSystem } from '../system/SystemProvider'
 import { createMeasurementTemplate } from '../firebase/measurementTemplateRepository'
+import {registrationName,duplicateName} from '../domain/registrationText'
 import { createProduct, generateNextProductCode } from '../firebase/productRepository'
 import type { CodeStrategy } from '../domain/codeEngine'
 import { useTenantCollection } from '../hooks/useTenantCollection'
@@ -220,12 +221,14 @@ export default function TechnicalSheetsPage({
 
   const createProductAndOpenSheet = async () => {
     if (!empresaId || !user || !canEditSheet) return
-    const description = quickProductDescription.trim()
+    const description = registrationName(quickProductDescription)
     if (!description) {
       setLocalError('Informe a descrição do novo produto.')
       return
     }
 
+    const duplicate=duplicateName(products,description)
+    if(duplicate){setLocalError('Já existe uma ficha/produto com este nome ('+duplicate.codigo+'). Abra a ficha existente ou escolha outro nome.');return}
     setBusy(true)
     setLocalError('')
     try {
@@ -1351,7 +1354,7 @@ export default function TechnicalSheetsPage({
 
           {productCodeStrategy.tipo === 'manual' && <label className="span-2"><span>Código do produto *</span><input value={quickManualCode} onChange={(e) => setQuickManualCode(e.target.value)} placeholder="Ex.: POLO-001" /></label>}
 
-          {productCodeStrategy.tipo === 'externo' && <label className="span-2"><span>Código externo *</span><input value={quickExternalCode} onChange={(e) => setQuickExternalCode(e.target.value)} placeholder="Código utilizado pela empresa" /></label>}
+          {productCodeStrategy.tipo === 'externo' && <label className="span-2"><span>Código externo *</span><input data-preserve-case value={quickExternalCode} onChange={(e) => setQuickExternalCode(e.target.value)} placeholder="Código utilizado pela empresa" /></label>}
 
           {productCodeStrategy.tipo === 'sequencial' && <div className="info-banner span-2"><Info size={18} /><div><strong>Código automático</strong><span>O próximo código será gerado ao salvar, seguindo a estratégia sequencial configurada.</span></div></div>}
 

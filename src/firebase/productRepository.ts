@@ -7,6 +7,8 @@ import {
   collection,
 } from 'firebase/firestore'
 import { db } from './config'
+import {registrationName} from '../domain/registrationText'
+import {requireProductName,checkExistingProductName,productNameRef,readNameReservation,reserveName} from './productNameReservation'
 import { generateCode, type CodeStrategy } from '../domain/codeEngine'
 
 export type ProductCodeInput = {
@@ -54,38 +56,19 @@ export async function createProduct(
     classificacoes: Record<string, string>
   },
 ) {
-  const productRef = doc(db, 'empresas', empresaId, 'produtos', data.codigo)
-  const existing = await getDoc(productRef)
-  if (existing.exists()) throw new Error('Já existe um produto com este código.')
-
-  const batch = writeBatch(db)
-  const now = serverTimestamp()
-  batch.set(productRef, {
-    codigo: data.codigo,
-    descricao: data.descricao.trim(),
-    descricaoNormalizada: data.descricao.trim().toLocaleUpperCase('pt-BR'),
-    classificacoes: data.classificacoes,
-    revisaoVigente: null,
-    status: 'ativo',
-    ativo: true,
-    excluido: false,
-    criadoEm: now,
-    criadoPor: uid,
-    alteradoEm: now,
-    alteradoPor: uid,
+  const descricao=requireProductName(data.descricao)
+  const code=data.codigo.trim()
+  await checkExistingProductName(empresaId,descricao)
+  const productRef=doc(db,'empresas',empresaId,'produtos',code),nameRef=await productNameRef(empresaId,descricao)
+  await runTransaction(db,async tx=>{
+    const existing=await tx.get(productRef)
+    if(existing.exists())throw Error('Já existe um produto com este código.')
+    await readNameReservation(tx,nameRef,code)
+    const now=serverTimestamp()
+    reserveName(tx,nameRef,code,descricao)
+    tx.set(productRef,{codigo:code,descricao,descricaoNormalizada:descricao,nomeReserva:nameRef.id,classificacoes:Object.fromEntries(Object.entries(data.classificacoes).map(([k,v])=>[k,registrationName(v)])),revisaoVigente:null,status:'ativo',ativo:true,excluido:false,criadoEm:now,criadoPor:uid,alteradoEm:now,alteradoPor:uid})
+    tx.set(doc(collection(db,'empresas',empresaId,'auditoria')),{entidade:'produto',entidadeId:code,acao:'criado',resumo:code+' · '+descricao,uid,em:now})
   })
-
-  const auditRef = doc(collection(db, 'empresas', empresaId, 'auditoria'))
-  batch.set(auditRef, {
-    entidade: 'produto',
-    entidadeId: data.codigo,
-    acao: 'criado',
-    resumo: `${data.codigo} · ${data.descricao.trim()}`,
-    uid,
-    em: now,
-  })
-
-  await batch.commit()
 }
 
 
@@ -98,31 +81,21 @@ export async function updateProduct(
     classificacoes: Record<string, string>
   },
 ) {
-  const productRef = doc(db, 'empresas', empresaId, 'produtos', codigo)
-  const existing = await getDoc(productRef)
-  if (!existing.exists()) throw new Error('Produto não encontrado.')
-
-  const batch = writeBatch(db)
-  const now = serverTimestamp()
-  batch.update(productRef, {
-    descricao: data.descricao.trim(),
-    descricaoNormalizada: data.descricao.trim().toLocaleUpperCase('pt-BR'),
-    classificacoes: data.classificacoes,
-    alteradoEm: now,
-    alteradoPor: uid,
+  const descricao=requireProductName(data.descricao)
+  await checkExistingProductName(empresaId,descricao,codigo)
+  const productRef=doc(db,'empresas',empresaId,'produtos',codigo),nameRef=await productNameRef(empresaId,descricao)
+  await runTransaction(db,async tx=>{
+    const existing=await tx.get(productRef)
+    if(!existing.exists())throw Error('Produto não encontrado.')
+    await readNameReservation(tx,nameRef,codigo)
+    const oldRef=typeof existing.data().nomeReserva==='string'&&/^[a-f0-9]{64}$/.test(existing.data().nomeReserva)?doc(db,'empresas',empresaId,'nomesProdutos',existing.data().nomeReserva):null
+    const old=oldRef&&oldRef.id!==nameRef.id?await tx.get(oldRef):null
+    if(oldRef&&old?.exists()&&old.data().produtoCodigo===codigo)tx.update(oldRef,{ativo:false})
+    reserveName(tx,nameRef,codigo,descricao)
+    const now=serverTimestamp()
+    tx.update(productRef,{descricao,descricaoNormalizada:descricao,nomeReserva:nameRef.id,classificacoes:Object.fromEntries(Object.entries(data.classificacoes).map(([k,v])=>[k,registrationName(v)])),alteradoEm:now,alteradoPor:uid})
+    tx.set(doc(collection(db,'empresas',empresaId,'auditoria')),{entidade:'produto',entidadeId:codigo,acao:'alterado',resumo:codigo+' · '+descricao,uid,em:now})
   })
-
-  const auditRef = doc(collection(db, 'empresas', empresaId, 'auditoria'))
-  batch.set(auditRef, {
-    entidade: 'produto',
-    entidadeId: codigo,
-    acao: 'alterado',
-    resumo: `${codigo} · ${data.descricao.trim()}`,
-    uid,
-    em: now,
-  })
-
-  await batch.commit()
 }
 
 export async function setProductActive(
