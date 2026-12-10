@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { useSystem } from '../system/SystemProvider'
 import { createMeasurementTemplate } from '../firebase/measurementTemplateRepository'
+import {operationTimeSummary} from '../domain/technicalEnhancements'
 import {registrationName,duplicateName} from '../domain/registrationText'
 import { createProduct, generateNextProductCode } from '../firebase/productRepository'
 import type { CodeStrategy } from '../domain/codeEngine'
@@ -99,6 +100,7 @@ export default function TechnicalSheetsPage({
   const { items: measurementTemplates } = useTenantCollection<ProductMeasurementTemplate>(empresaId, 'modelosMedidas', 'nome')
   const [selectedProductCode, setSelectedProductCode] = useState('')
   const [editor, setEditor] = useState<TechnicalRevision | null>(null)
+  const operationTimes=operationTimeSummary(editor?.operacoes??[])
   const [history, setHistory] = useState<TechnicalRevision[]>([])
   const [busy, setBusy] = useState(false)
   const [materialToAdd, setMaterialToAdd] = useState('')
@@ -958,7 +960,7 @@ export default function TechnicalSheetsPage({
         <div className="ft-complete-subsection">
           <h4>DNA do produto</h4>
           <div className="form-grid">
-            <label><span>Tempo padrão total (min)</span><input type="number" step="0.01" disabled={!editable} value={editor.dnaProduto.tempoPadraoMin ?? ''} onChange={(e) => setEditor({ ...editor, dnaProduto: { ...editor.dnaProduto, tempoPadraoMin: e.target.value === '' ? null : Number(e.target.value) } })} /></label>
+            <label><span>Tempo padrão total (min) · automático</span><input aria-label="Tempo padrão total calculado" type="text" readOnly value={operationTimes.partial.toLocaleString('pt-BR',{maximumFractionDigits:10})} title="Soma dos tempos padrão das operações"/><small className="helper-text">{operationTimes.count===0?'Adicione operações para calcular o tempo.':operationTimes.missing>0?'Soma parcial · '+operationTimes.missing+' operação(ões) sem tempo padrão válido.':'Calculado automaticamente pela sequência operacional.'}</small></label>
             <label><span>Nível de dificuldade</span><select disabled={!editable} value={editor.dnaProduto.nivelDificuldade} onChange={(e) => setEditor({ ...editor, dnaProduto: { ...editor.dnaProduto, nivelDificuldade: e.target.value as TechnicalRevision['dnaProduto']['nivelDificuldade'] } })}><option value="">Não informado</option><option value="facil">Fácil</option><option value="medio">Médio</option><option value="dificil">Difícil</option></select></label>
           </div>
         </div>

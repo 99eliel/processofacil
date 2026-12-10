@@ -10,6 +10,7 @@ import {
   writeBatch,
 } from 'firebase/firestore'
 import { db } from './config'
+import {operationTimeSummary} from '../domain/technicalEnhancements'
 import type { BomLine, Product, TechnicalRevision, TechnicalSheetSummary } from '../domain/types'
 
 function normalizeRevision(id: string, data: Record<string, unknown>): TechnicalRevision {
@@ -39,8 +40,9 @@ function normalizeRevision(id: string, data: Record<string, unknown>): Technical
       : [],
     controleQualidade: raw.controleQualidade ?? { pontosCriticos: [], defeitosNaoAceitos: [] },
     anexos: Array.isArray(raw.anexos) ? raw.anexos : [],
-    dnaProduto: raw.dnaProduto ?? {
-      tempoPadraoMin: null, maquinaPrincipal: '', nivelDificuldade: '', principaisErros: [],
+    dnaProduto: {
+      ...(raw.dnaProduto ?? {maquinaPrincipal: '', nivelDificuldade: '', principaisErros: []}),
+      tempoPadraoMin: operationTimeSummary(Array.isArray(raw.operacoes)?raw.operacoes:[]).total,
     },
     blocos: raw.blocos ?? { bom: true, medidas: false, checklist: false },
     bom: Array.isArray(raw.bom) ? raw.bom : [],
@@ -242,7 +244,7 @@ export async function saveTechnicalDraft(
       agulhasLinhas: revision.agulhasLinhas,
       controleQualidade: revision.controleQualidade,
       anexos: revision.anexos,
-      dnaProduto: revision.dnaProduto,
+      dnaProduto: {...revision.dnaProduto,tempoPadraoMin:operationTimeSummary(revision.operacoes??[]).total},
       blocos: revision.blocos,
       bom: revision.bom,
       tamanhos: revision.tamanhos,

@@ -1,5 +1,6 @@
 import {useState} from 'react'
 import IndustrialSheet from './IndustrialSheet'
+import {operationTimeSummary} from '../domain/technicalEnhancements'
 import AnnotatedPhoto from './AnnotatedPhoto'
 import companyLogo from '../company-logo.svg'
 import { createPortal } from 'react-dom'
@@ -131,10 +132,9 @@ export default function TechnicalSheetPrintDocument({
   const checklist = revision.blocos.checklist ? (revision.checklist ?? []) : []
   const annexes = revision.anexos?.filter((a) => Boolean(a.url)) ?? []
   const drawing = annexes.find((a) => a.tipo === 'desenho')
-  const totalTimeFromOperations = orderedOperations.reduce((sum, item) => sum + Number(item.tempoPadraoMin || 0), 0)
-  const totalTime = revision.dnaProduto.tempoPadraoMin ??
-    (totalTimeFromOperations > 0 ? totalTimeFromOperations : null)
-  const hasDna = totalTime !== null || Boolean(revision.dnaProduto.nivelDificuldade) || Boolean(perfectPhoto?.url)
+  const operationTimes=operationTimeSummary(orderedOperations)
+  const totalTime=operationTimes.total
+  const hasDna = operationTimes.count>0 || totalTime !== null || Boolean(revision.dnaProduto.nivelDificuldade) || Boolean(perfectPhoto?.url)
   const hasContent = photos.length > 0 || identityRows.some(([,v]) => v?.trim())
     || Boolean(revision.construcao?.trim()) || fabricRows.some(([,v]) => v?.trim())
     || consumptionRows.length > 0 || materialLines.length > 0 || measureRows.length > 0
@@ -264,8 +264,8 @@ export default function TechnicalSheetPrintDocument({
 
         {hasDna && <Section title="DNA do produto">
           <div className="pf-pdf-dna">
-            {totalTime !== null && <div><small>Tempo padrão total</small>
-              <strong>{numberBR(totalTime)} min</strong></div>}
+            {operationTimes.count>0 && <div><small>{totalTime===null?'Tempo padrão parcial (incompleto)':'Tempo padrão total'}</small>
+              <strong>{numberBR(totalTime??operationTimes.partial)} min</strong>{operationTimes.missing>0&&<small>{operationTimes.missing} operação(ões) sem tempo válido</small>}</div>}
             {revision.dnaProduto.nivelDificuldade && <div>
               <small>Nível de dificuldade</small>
               <strong>{difficultyLabel(revision.dnaProduto.nivelDificuldade)}</strong>

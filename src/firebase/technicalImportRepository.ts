@@ -1,6 +1,7 @@
 
 import {doc,collection,runTransaction,serverTimestamp} from 'firebase/firestore'
 import {db} from './config'
+import {operationTimeSummary} from '../domain/technicalEnhancements'
 import {requireProductName,checkExistingProductName,productNameRef,readNameReservation,reserveName} from './productNameReservation'
 import type {TechnicalRevision,Material} from '../domain/types'
 type ImportPackage={schema:string;source:string;revision:Omit<TechnicalRevision,'id'|'numero'|'status'>;materials:Omit<Material,'id'>[]}
@@ -22,7 +23,7 @@ export async function importTechnicalDraft(company:string,uid:string,p:ImportPac
  const mats=p.materials.map(m=>({m,ref:doc(db,'empresas',company,'materiais',m.codigo)}))
  const audit=doc(collection(db,'empresas',company,'auditoria'))
  // Only known fields enter the new draft; no imported approval or status is trusted.
- const next:TechnicalRevision={id:'001',numero:1,status:'rascunho',produtoCodigo:code,produtoDescricao:name,construcao:r.construcao??'',cliente:r.cliente??'',colecao:r.colecao??'',familia:r.familia??'',modelo:r.modelo??'',responsavelTecnico:r.responsavelTecnico??'',modelagemCodigo:r.modelagemCodigo??'',modelista:r.modelista??'',dataCriacaoDocumento:r.dataCriacaoDocumento??'',dataPilotagem:r.dataPilotagem??'',statusOrigem:r.statusOrigem??'',tamanhoBase:r.tamanhoBase??'',historicoDesenvolvimento:r.historicoDesenvolvimento??[],corteIndustrial:r.corteIndustrial,dadosTecido:r.dadosTecido,processoCorte:r.processoCorte,agulhasLinhas:r.agulhasLinhas,controleQualidade:r.controleQualidade,anexos:[],dnaProduto:r.dnaProduto,blocos:r.blocos,bom:r.bom,tamanhos:r.tamanhos,medidas:r.medidas,checklist:r.checklist,operacoes:r.operacoes.map(o=>({...o,aparelhoCodigo:typeof o.aparelhoCodigo==='string'?o.aparelhoCodigo:'',pop:null,midias:[]})),imagens:r.imagens.map(i=>({url:i.url,legenda:i.legenda,ordem:i.ordem,tipo:i.tipo??'outro',anotacoes:i.anotacoes??[]}))}
+ const next:TechnicalRevision={id:'001',numero:1,status:'rascunho',produtoCodigo:code,produtoDescricao:name,construcao:r.construcao??'',cliente:r.cliente??'',colecao:r.colecao??'',familia:r.familia??'',modelo:r.modelo??'',responsavelTecnico:r.responsavelTecnico??'',modelagemCodigo:r.modelagemCodigo??'',modelista:r.modelista??'',dataCriacaoDocumento:r.dataCriacaoDocumento??'',dataPilotagem:r.dataPilotagem??'',statusOrigem:r.statusOrigem??'',tamanhoBase:r.tamanhoBase??'',historicoDesenvolvimento:r.historicoDesenvolvimento??[],corteIndustrial:r.corteIndustrial,dadosTecido:r.dadosTecido,processoCorte:r.processoCorte,agulhasLinhas:r.agulhasLinhas,controleQualidade:r.controleQualidade,anexos:[],dnaProduto:{...r.dnaProduto,tempoPadraoMin:operationTimeSummary(r.operacoes).total},blocos:r.blocos,bom:r.bom,tamanhos:r.tamanhos,medidas:r.medidas,checklist:r.checklist,operacoes:r.operacoes.map(o=>({...o,aparelhoCodigo:typeof o.aparelhoCodigo==='string'?o.aparelhoCodigo:'',pop:null,midias:[]})),imagens:r.imagens.map(i=>({url:i.url,legenda:i.legenda,ordem:i.ordem,tipo:i.tipo??'outro',anotacoes:i.anotacoes??[]}))}
  await runTransaction(db,async tx=>{
  const [a,b,c,...ms]=await Promise.all([tx.get(base),tx.get(rev),tx.get(sum),...mats.map(m=>tx.get(m.ref))])
  if(a.exists()||b.exists()||c.exists())throw new Error('Já existe produto ou ficha com esta referência. Nada foi substituído.')
