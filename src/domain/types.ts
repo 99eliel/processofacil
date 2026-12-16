@@ -199,6 +199,8 @@ export type TechnicalMedia = {
 }
 
 export type TechnicalOperation = {
+  chronometryPopId?: string | null
+  chronometryStudyId?: string | null
   pop?: import('./popModel').PopReference | null
   id: string
   ordem: number

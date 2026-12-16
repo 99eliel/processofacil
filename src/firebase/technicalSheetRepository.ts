@@ -164,6 +164,8 @@ export async function openOrCreateTechnicalDraft(
       })) ?? [],
       operacoes: base?.operacoes?.map((operation, index) => ({
         ...operation,
+        chronometryPopId: null,
+        chronometryStudyId: null,
         id: crypto.randomUUID(),
         ordem: index + 1,
         midias: (operation.midias ?? []).map((media) => ({
@@ -552,6 +554,8 @@ export async function cloneTechnicalRevisionToProduct(
     })),
     operacoes: source.operacoes.map((operation, index) => ({
       ...operation,
+      chronometryPopId: null,
+      chronometryStudyId: null,
       id: crypto.randomUUID(),
       ordem: index + 1,
       pontosCriticos: [...(operation.pontosCriticos ?? [])],
@@ -644,6 +648,8 @@ export function copyTechnicalContent(
       ...target,
       operacoes: source.operacoes.map((operation, index) => ({
         ...operation,
+        chronometryPopId: null,
+        chronometryStudyId: null,
         id: crypto.randomUUID(),
         ordem: index + 1,
         pontosCriticos: [...(operation.pontosCriticos ?? [])],
@@ -705,6 +711,8 @@ export function copyTechnicalContent(
     })),
     operacoes: source.operacoes.map((operation, index) => ({
       ...operation,
+      chronometryPopId: null,
+      chronometryStudyId: null,
       id: crypto.randomUUID(),
       ordem: index + 1,
       pontosCriticos: [...(operation.pontosCriticos ?? [])],

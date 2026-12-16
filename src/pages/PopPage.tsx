@@ -9,6 +9,7 @@ import { getTechnicalRevision, openOrCreateTechnicalDraft } from '../firebase/te
 import type { Product, TechnicalRevision, TechnicalSheetSummary } from '../domain/types'
 import PopDocument from '../components/PopDocument'
 import PopChronometry from '../components/PopChronometry'
+import ProductChronometry from '../components/ProductChronometry'
 import { isDemoPop } from '../domain/demoPops'
 
 type Props={notify:(s:string)=>void;focusId:string;onLinked:()=>void}
@@ -22,6 +23,7 @@ export default function PopPage({notify,focusId,onLinked}:Props){
  const {items:summaries}=useTenantCollection<TechnicalSheetSummary>(company,'fichas','produtoDescricao')
  const [draft,setDraft]=useState<PopRecord|null>(null)
  const [preview,setPreview]=useState<PopRecord|null>(null)
+ const [productChronometry,setProductChronometry]=useState(false)
  const [chronometry,setChronometry]=useState<PopRecord|null>(null)
  const [tab,setTab]=useState<typeof tabs[number]>('Identificação')
  const [search,setSearch]=useState(''),[busy,setBusy]=useState(false),[problem,setProblem]=useState('')
@@ -53,8 +55,9 @@ export default function PopPage({notify,focusId,onLinked}:Props){
  const filtered=(all?[...items].sort((a,b)=>a.name.localeCompare(b.name)||b.version-a.version):latestPops(items)).filter(p=>(p.name+' '+p.code+' '+(p.origin?.productName??'')+' '+(p.origin?.productCode??'')).toLowerCase().includes(search.toLowerCase()))
  const history=(p:PopRecord)=>items.filter(x=>x.groupId===p.groupId&&x.version<=p.version&&x.status==='published').sort((a,b)=>b.version-a.version)
  const doLink=async()=>{if(!company||!link||!revision||!op||!canEdit)return;if(!window.confirm('Confirme que salvou as alterações abertas da Ficha Técnica antes de vincular.'))return;setBusy(true);setProblem('');try{await linkPopToDraft(company,system.user.uid,link,product,revision.numero,op);onLinked();setLink(null);notify('POP vinculado à revisão em rascunho da Ficha Técnica.')}catch(e){fail(e)}finally{setBusy(false)}}
+ if(productChronometry)return <div className="pf-sheet-module pop-module"><ProductChronometry products={products} summaries={summaries} onClose={()=>setProductChronometry(false)} onLinked={onLinked}/></div>
  return <div className="pf-sheet-module pop-module">
-  <section className="pf-ft-only-intro"><div><span className="pf-ft-only-stage">MÓDULO 02</span><h1>Procedimento Operacional Padrão</h1><p>Crie, publique, vincule e imprima procedimentos reutilizáveis.</p></div></section>
+  <section className="pf-ft-only-intro"><div><span className="pf-ft-only-stage">MÓDULO 02</span><h1>Procedimento Operacional Padrão</h1><p>Crie, publique, vincule e imprima procedimentos reutilizáveis.</p></div>{canEdit&&!draft&&<button className="primary-button" onClick={()=>setProductChronometry(true)}>Cronometragem por produto</button>}</section>
   {(problem||error)&&<p className="form-error" role="alert">{problem||error}</p>}
   {focusId&&!loading&&!items.some(x=>x.id===focusId&&x.status==='published')&&<p className="form-error">POP publicado não encontrado neste ambiente.</p>}
   {chronometry&&<section className="panel"><div className="panel-head"><h2>Cronometragem</h2><button className="secondary-button" onClick={()=>setChronometry(null)}>Fechar</button></div><PopChronometry record={chronometry}/></section>}

@@ -1,7 +1,11 @@
 
-import {collection,doc,onSnapshot,query,where,runTransaction} from 'firebase/firestore'
+import {collection,doc,onSnapshot,query,where,runTransaction,serverTimestamp} from 'firebase/firestore'
 import {db} from './config'
 import {expandCycleMarker,validCycleStudy,validChronometryDraft,type ChronometryDraft,type SavedChronometryDraft} from '../domain/popChronometry'
+import {applyMeasuredTime,type ProductChronometryTarget} from '../domain/productChronometry'
+import {cycleResults} from '../domain/popChronometry'
+import {operationTimeSummary} from '../domain/technicalEnhancements'
+import type {TechnicalOperation} from '../domain/types'
 import type {PopTimeMarker} from '../domain/popTimer'
 export function subscribePopMarkers(company:string,popId:string,onData:(m:PopTimeMarker[])=>void,onError:(e:Error)=>void,includeCycles=false) {
  const q=query(collection(db,'empresas',company,'popTimeMarkers'),where('popId','==',popId))
@@ -12,7 +16,7 @@ export function subscribePopStudies(company:string,popId:string,onData:(m:PopTim
  return onSnapshot(q,snap=>onData(snap.docs.map(d=>({...d.data(),id:d.id} as PopTimeMarker)).filter(m=>validCycleStudy(m.cycleStudy)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))),onError)
 }
 function canonicalStudy(value:unknown){if(!validCycleStudy(value))return null;return [value.operation,value.machine,value.operator,value.operatorId,value.phase,value.samplesMs,value.tolerancePct,value.dailyMinutes]}
-export async function savePopMarker(company:string,m:PopTimeMarker,draftRevision?:number) {
+export async function savePopMarker(company:string,m:PopTimeMarker,draftRevision?:number,sheetTarget?:ProductChronometryTarget) {
  if(m.cycleStudy&&(!validCycleStudy(m.cycleStudy)||m.durationMs!==m.cycleStudy.samplesMs.reduce((a,v)=>a+v,0)||m.totalMs!==m.durationMs))throw Error('Estudo de cronometragem inválido.')
  const pop=doc(db,'empresas',company,'pops',m.popId), target=doc(db,'empresas',company,'popTimeMarkers',m.id)
  await runTransaction(db,async tx=>{
@@ -25,6 +29,19 @@ export async function savePopMarker(company:string,m:PopTimeMarker,draftRevision
    return
   }
   if(draftRef&&((draft?.exists()?draft.data().revision:0)!==(draftRevision??0)||(draft?.exists()&&(draft.data().uid!==m.uid||draft.data().popId!==m.popId))))throw Error('O rascunho foi alterado em outra sessão. Reabra a versão salva antes de finalizar.')
+  if(sheetTarget){
+   if(!m.cycleStudy)throw Error('Somente estudos de ciclos completos atualizam a ficha.')
+   const origin=p.data().origin
+   if(!origin||origin.productCode!==sheetTarget.productCode||origin.sheetRevision!==sheetTarget.revision||origin.operationId!==sheetTarget.operationId)throw Error('O POP não pertence à operação selecionada.')
+   const sheet=doc(db,'empresas',company,'produtos',sheetTarget.productCode,'revisoes',String(sheetTarget.revision).padStart(3,'0')),summary=doc(db,'empresas',company,'fichas',sheetTarget.productCode)
+   const [s,q]=await Promise.all([tx.get(sheet),tx.get(summary)])
+   if(!s.exists()||s.data().status!=='rascunho'||!q.exists()||q.data().revisaoRascunho!==sheetTarget.revision)throw Error('A Ficha Técnica não está mais em rascunho. Nenhum tempo foi alterado.')
+   const minutes=cycleResults(m.cycleStudy.samplesMs,m.cycleStudy.tolerancePct,m.cycleStudy.dailyMinutes).standardMin
+   if(minutes===null)throw Error('Nenhuma medição válida.')
+   const ops=applyMeasuredTime((s.data().operacoes??[]) as TechnicalOperation[],sheetTarget,m.popId,m.id,minutes)
+   tx.update(sheet,{operacoes:ops,dnaProduto:{...s.data().dnaProduto,tempoPadraoMin:operationTimeSummary(ops).total},alteradoEm:serverTimestamp(),alteradoPor:m.uid})
+   tx.update(summary,{alteradoEm:serverTimestamp(),alteradoPor:m.uid})
+  }
   tx.set(target,m)
   if(draftRef&&draft?.exists())tx.delete(draftRef)
  })
