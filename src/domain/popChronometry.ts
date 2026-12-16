@@ -1,5 +1,5 @@
 
-import {studyTimes} from './capacityStudy'
+import {studyTimes} from './capacityStudy.ts'
 import type {PopCycleStudy,PopTimeMarker} from './popTimer'
 export const MAX_CYCLES=20
 export const DEFAULT_TOLERANCE=20
@@ -14,8 +14,9 @@ export function cycleResults(samplesMs:number[],tolerancePct:number,dailyMinutes
 }
 /** A study is stored atomically; consumers import each cycle separately, never its total. */
 export function expandCycleMarker(m:PopTimeMarker):PopTimeMarker[]{
- if(!m.cycleStudy)return [m]
- if(!validCycleStudy(m.cycleStudy))return []
+ const {cycleStudy,...base}=m
+ if(!cycleStudy)return [m]
+ if(!validCycleStudy(cycleStudy))return []
  let total=0
- return m.cycleStudy.samplesMs.map((durationMs,i)=>{total+=durationMs;const {cycleStudy,...base}=m;return {...base,id:m.id+'-cycle-'+(i+1),name:cycleStudy.operation+' · ciclo '+(i+1),durationMs,totalMs:total}})
+ return cycleStudy.samplesMs.map((durationMs,i)=>{total+=durationMs;return {...base,id:m.id+'-cycle-'+(i+1),name:cycleStudy.operation+' · ciclo '+(i+1),durationMs,totalMs:total}})
 }
