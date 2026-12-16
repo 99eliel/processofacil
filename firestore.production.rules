@@ -82,6 +82,33 @@ service cloud.firestore {
         allow update: if writable(companyId,'pops') && resource.data.status == 'draft' && request.resource.data.status in ['draft','published'] && request.resource.data.groupId == resource.data.groupId && request.resource.data.version == resource.data.version;
         allow delete: if false;
       }
+      // Rascunhos privados do analista, separados dos tempos finalizados.
+      match /popChronometryDrafts/{draftId} {
+        function canMeasure() {
+          return hasRole(companyId,'admin') || hasRole(companyId,'engenharia') ||
+            hasRole(companyId,'pcp') || hasRole(companyId,'operador');
+        }
+        function validDraft() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['id','uid','popId','revision','updatedAt','data'])
+            && d.id == draftId && d.uid == request.auth.uid
+            && d.popId is string && d.updatedAt is string
+            && d.revision is int && d.revision > 0
+            && d.data is map && d.data.id == draftId
+            && d.data.started == null && d.data.elapsed is int
+            && d.data.elapsed >= 0 && d.data.elapsed <= 86400000
+            && d.data.samplesMs is list && d.data.samplesMs.size() <= 20
+            && exists(/databases/$(database)/documents/empresas/$(companyId)/pops/$(d.popId))
+            && !exists(/databases/$(database)/documents/empresas/$(companyId)/popTimeMarkers/$(draftId));
+        }
+        allow get: if canMeasure() && (!exists(/databases/$(database)/documents/empresas/$(companyId)/popChronometryDrafts/$(draftId)) || resource.data.uid == request.auth.uid);
+        allow list: if canMeasure() && resource.data.uid == request.auth.uid;
+        allow create: if canMeasure() && validDraft() && request.resource.data.revision == 1;
+        allow update: if canMeasure() && resource.data.uid == request.auth.uid
+          && validDraft() && request.resource.data.popId == resource.data.popId
+          && request.resource.data.revision == resource.data.revision + 1;
+        allow delete: if canMeasure() && resource.data.uid == request.auth.uid;
+      }
       match /popTimeMarkers/{markerId} {
         allow read: if isMember(companyId);
         allow create: if (writable(companyId,'pops') || hasRole(companyId,'pcp') || hasRole(companyId,'operador')) && request.resource.data.uid == request.auth.uid
@@ -98,14 +125,14 @@ service cloud.firestore {
         allow update, delete: if false;
       }
       match /{coll}/{docId} {
-        allow read: if isMember(companyId) && coll != 'membros';
-        allow create, update: if coll != 'membros' && coll != 'auditoria' && coll != 'inspecoes' && coll != 'pops' && coll != 'popTimeMarkers' &&
+        allow read: if isMember(companyId) && coll != 'membros' && coll != 'popChronometryDrafts';
+        allow create, update: if coll != 'membros' && coll != 'popChronometryDrafts' && coll != 'auditoria' && coll != 'inspecoes' && coll != 'pops' && coll != 'popTimeMarkers' &&
           writable(companyId,coll);
         allow delete: if false;
       }
       match /{coll}/{docId}/{nested=**} {
-        allow read: if isMember(companyId) && coll != 'membros';
-        allow create, update: if coll != 'membros' && coll != 'produtos' && coll != 'pops' && coll != 'popTimeMarkers' && coll != 'auditoria' && coll != 'inspecoes' &&
+        allow read: if isMember(companyId) && coll != 'membros' && coll != 'popChronometryDrafts';
+        allow create, update: if coll != 'membros' && coll != 'popChronometryDrafts' && coll != 'produtos' && coll != 'pops' && coll != 'popTimeMarkers' && coll != 'auditoria' && coll != 'inspecoes' &&
           writable(companyId,coll);
         allow delete: if false;
       }

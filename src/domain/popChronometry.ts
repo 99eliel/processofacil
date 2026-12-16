@@ -20,3 +20,14 @@ export function expandCycleMarker(m:PopTimeMarker):PopTimeMarker[]{
  let total=0
  return cycleStudy.samplesMs.map((durationMs,i)=>{total+=durationMs;return {...base,id:m.id+'-cycle-'+(i+1),name:cycleStudy.operation+' · ciclo '+(i+1),durationMs,totalMs:total}})
 }
+
+export type ChronometryDraft={id:string;operator:string;operatorId:string;phase:string;samplesMs:number[];tolerancePct:number;dailyMinutes:number;elapsed:number;started:number|null;revision?:number}
+export type SavedChronometryDraft={id:string;uid:string;popId:string;updatedAt:string;revision:number;data:ChronometryDraft}
+export function pauseChronometryDraft(d:ChronometryDraft,now:number):ChronometryDraft{
+ return {...d,elapsed:Math.round(d.elapsed+(d.started===null?0:Math.max(0,now-d.started))),started:null}
+}
+export function validChronometryDraft(d:unknown):d is ChronometryDraft{
+ if(!d||typeof d!=='object')return false
+ const x=d as ChronometryDraft
+ return typeof x.id==='string'&&/^[a-zA-Z0-9-]{1,100}$/.test(x.id)&&[x.operator,x.operatorId,x.phase].every(v=>typeof v==='string'&&v.length<=500)&&Array.isArray(x.samplesMs)&&x.samplesMs.length<=MAX_CYCLES&&x.samplesMs.every(v=>Number.isSafeInteger(v)&&v>0&&v<=86400000)&&Number.isFinite(x.tolerancePct)&&x.tolerancePct>=0&&x.tolerancePct<=100&&Number.isFinite(x.dailyMinutes)&&x.dailyMinutes>0&&x.dailyMinutes<=1440&&Number.isSafeInteger(x.elapsed)&&x.elapsed>=0&&x.elapsed<=86400000&&x.started===null
+}

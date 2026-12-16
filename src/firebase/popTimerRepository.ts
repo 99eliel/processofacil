@@ -1,7 +1,7 @@
 
 import {collection,doc,onSnapshot,query,where,runTransaction} from 'firebase/firestore'
 import {db} from './config'
-import {expandCycleMarker,validCycleStudy} from '../domain/popChronometry'
+import {expandCycleMarker,validCycleStudy,validChronometryDraft,type ChronometryDraft,type SavedChronometryDraft} from '../domain/popChronometry'
 import type {PopTimeMarker} from '../domain/popTimer'
 export function subscribePopMarkers(company:string,popId:string,onData:(m:PopTimeMarker[])=>void,onError:(e:Error)=>void,includeCycles=false) {
  const q=query(collection(db,'empresas',company,'popTimeMarkers'),where('popId','==',popId))
@@ -12,17 +12,43 @@ export function subscribePopStudies(company:string,popId:string,onData:(m:PopTim
  return onSnapshot(q,snap=>onData(snap.docs.map(d=>({...d.data(),id:d.id} as PopTimeMarker)).filter(m=>validCycleStudy(m.cycleStudy)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))),onError)
 }
 function canonicalStudy(value:unknown){if(!validCycleStudy(value))return null;return [value.operation,value.machine,value.operator,value.operatorId,value.phase,value.samplesMs,value.tolerancePct,value.dailyMinutes]}
-export async function savePopMarker(company:string,m:PopTimeMarker) {
+export async function savePopMarker(company:string,m:PopTimeMarker,draftRevision?:number) {
  if(m.cycleStudy&&(!validCycleStudy(m.cycleStudy)||m.durationMs!==m.cycleStudy.samplesMs.reduce((a,v)=>a+v,0)||m.totalMs!==m.durationMs))throw Error('Estudo de cronometragem inválido.')
  const pop=doc(db,'empresas',company,'pops',m.popId), target=doc(db,'empresas',company,'popTimeMarkers',m.id)
  await runTransaction(db,async tx=>{
-  const [p,existing]=await Promise.all([tx.get(pop),tx.get(target)])
+  const draftRef=draftRevision?doc(db,'empresas',company,'popChronometryDrafts',m.id):null
+  const [p,existing,draft]=await Promise.all([tx.get(pop),tx.get(target),draftRef?tx.get(draftRef):Promise.resolve(null)])
   if(!p.exists())throw new Error('Salve o rascunho do POP antes de gravar o marcador.')
   if(existing.exists()) {
    const old=existing.data()
    if(old.popId!==m.popId||old.uid!==m.uid||old.totalMs!==m.totalMs||old.name!==m.name||old.durationMs!==m.durationMs||JSON.stringify(canonicalStudy(old.cycleStudy))!==JSON.stringify(canonicalStudy(m.cycleStudy)))throw new Error('Já existe um marcador neste instante. Consulte o histórico.')
    return
   }
+  if(draftRef&&(!draft?.exists()||draft.data().uid!==m.uid||draft.data().popId!==m.popId||draft.data().revision!==draftRevision))throw Error('O rascunho foi alterado em outra sessão. Reabra a versão salva antes de finalizar.')
   tx.set(target,m)
+  if(draftRef)tx.delete(draftRef)
  })
+}
+
+export function subscribeChronometryDrafts(company:string,popId:string,uid:string,onData:(d:SavedChronometryDraft[])=>void,onError:(e:Error)=>void){
+ const q=query(collection(db,'empresas',company,'popChronometryDrafts'),where('uid','==',uid),where('popId','==',popId))
+ return onSnapshot(q,snap=>onData(snap.docs.map(d=>({...d.data(),id:d.id} as SavedChronometryDraft)).filter(d=>validChronometryDraft(d.data)&&d.data.id===d.id&&Number.isSafeInteger(d.revision)&&d.revision>0).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))),onError)
+}
+export async function saveChronometryDraft(company:string,popId:string,uid:string,d:ChronometryDraft){
+ if(!validChronometryDraft(d))throw Error('Rascunho inválido. Confira as medições e o tempo do ciclo atual.')
+ const ref=doc(db,'empresas',company,'popChronometryDrafts',d.id),pop=doc(db,'empresas',company,'pops',popId),final=doc(db,'empresas',company,'popTimeMarkers',d.id)
+ const expected=d.revision??0,revision=expected+1
+ const {revision:ignored,...data}=d
+ await runTransaction(db,async tx=>{
+  const [p,old,finished]=await Promise.all([tx.get(pop),tx.get(ref),tx.get(final)])
+  if(!p.exists())throw Error('Salve o POP antes de guardar o estudo.')
+  if(finished.exists())throw Error('Este estudo já foi finalizado. Inicie um novo.')
+  if((old.exists()?old.data().revision:0)!==expected||(old.exists()&&(old.data().uid!==uid||old.data().popId!==popId)))throw Error('O rascunho foi alterado em outra sessão. Reabra a versão salva.')
+  tx.set(ref,{id:d.id,uid,popId,revision,updatedAt:new Date().toISOString(),data})
+ })
+ return {...d,revision}
+}
+export async function discardChronometryDraft(company:string,popId:string,uid:string,id:string,revision:number){
+ const ref=doc(db,'empresas',company,'popChronometryDrafts',id)
+ await runTransaction(db,async tx=>{const old=await tx.get(ref);if(!old.exists())return;if(old.data().uid!==uid||old.data().popId!==popId||old.data().revision!==revision)throw Error('O rascunho mudou. Atualize a lista antes de descartá-lo.');tx.delete(ref)})
 }
