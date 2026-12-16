@@ -1,6 +1,7 @@
 
 export type TimerSession = { id:string; elapsedMs:number; startedAt:number|null; markedMs:number; name:string }
-export type PopTimeMarker = { id:string; popId:string; groupId:string; version:number; sessionId:string; name:string; durationMs:number; totalMs:number; createdAt:string; uid:string; author:string }
+export type PopCycleStudy={operator:string;operatorId:string;phase:string;machine:string;operation:string;samplesMs:number[];tolerancePct:number;dailyMinutes:number}
+export type PopTimeMarker = { id:string; popId:string; groupId:string; version:number; sessionId:string; name:string; durationMs:number; totalMs:number; createdAt:string; uid:string; author:string; cycleStudy?:PopCycleStudy }
 export function newTimer():TimerSession {return {id:crypto.randomUUID(),elapsedMs:0,startedAt:null,markedMs:0,name:''}}
 export function elapsedTime(s:TimerSession,now:number) {return s.elapsedMs+(s.startedAt===null?0:Math.max(0,now-s.startedAt))}
 export function pauseTimer(s:TimerSession,now:number):TimerSession {return {...s,elapsedMs:elapsedTime(s,now),startedAt:null}}
