@@ -16,7 +16,7 @@ export async function savePopMarker(company:string,m:PopTimeMarker,draftRevision
  if(m.cycleStudy&&(!validCycleStudy(m.cycleStudy)||m.durationMs!==m.cycleStudy.samplesMs.reduce((a,v)=>a+v,0)||m.totalMs!==m.durationMs))throw Error('Estudo de cronometragem inválido.')
  const pop=doc(db,'empresas',company,'pops',m.popId), target=doc(db,'empresas',company,'popTimeMarkers',m.id)
  await runTransaction(db,async tx=>{
-  const draftRef=draftRevision?doc(db,'empresas',company,'popChronometryDrafts',m.id):null
+  const draftRef=m.cycleStudy?doc(db,'empresas',company,'popChronometryDrafts',m.id):null
   const [p,existing,draft]=await Promise.all([tx.get(pop),tx.get(target),draftRef?tx.get(draftRef):Promise.resolve(null)])
   if(!p.exists())throw new Error('Salve o rascunho do POP antes de gravar o marcador.')
   if(existing.exists()) {
@@ -24,9 +24,9 @@ export async function savePopMarker(company:string,m:PopTimeMarker,draftRevision
    if(old.popId!==m.popId||old.uid!==m.uid||old.totalMs!==m.totalMs||old.name!==m.name||old.durationMs!==m.durationMs||JSON.stringify(canonicalStudy(old.cycleStudy))!==JSON.stringify(canonicalStudy(m.cycleStudy)))throw new Error('Já existe um marcador neste instante. Consulte o histórico.')
    return
   }
-  if(draftRef&&(!draft?.exists()||draft.data().uid!==m.uid||draft.data().popId!==m.popId||draft.data().revision!==draftRevision))throw Error('O rascunho foi alterado em outra sessão. Reabra a versão salva antes de finalizar.')
+  if(draftRef&&((draft?.exists()?draft.data().revision:0)!==(draftRevision??0)||(draft?.exists()&&(draft.data().uid!==m.uid||draft.data().popId!==m.popId))))throw Error('O rascunho foi alterado em outra sessão. Reabra a versão salva antes de finalizar.')
   tx.set(target,m)
-  if(draftRef)tx.delete(draftRef)
+  if(draftRef&&draft?.exists())tx.delete(draftRef)
  })
 }
 
