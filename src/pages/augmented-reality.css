@@ -6,3 +6,6 @@
 .pf-ar .pf-ar-select select, .pf-ar .pf-ar-select option { color: #182f42; background-color: #fff; }
 .pf-ar .pf-ar-heading p { color: #aec4d2; }
 .pf-ar .pf-ar-placeholder { color: #425e70; }
+
+/* Fundo escuro para destacar peças claras. */
+.pf-ar .pf-ar-viewer { background: radial-gradient(circle at center, #78909e, #344b5b); }

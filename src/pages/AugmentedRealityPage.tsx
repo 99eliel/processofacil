@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import '@google/model-viewer'
+import type { ModelViewerElement } from '@google/model-viewer'
 import { convertModel } from './convertModel'
 import { Box, Smartphone, Trash2, Upload } from 'lucide-react'
 import type { Product } from '../domain/types'
@@ -14,6 +15,8 @@ export default function AugmentedRealityPage({ notify }: { notify: (message: str
   const { items, loading, error } = useTenantCollection<Product>(company, 'produtos', 'descricao')
   const [code, setCode] = useState('')
   const [url, setUrl] = useState('')
+  const viewerRef = useRef<ModelViewerElement | null>(null)
+  const [viewerStatus, setViewerStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
   const [modelError, setModelError] = useState('')
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState(0)
@@ -27,6 +30,16 @@ export default function AugmentedRealityPage({ notify }: { notify: (message: str
     if (model?.path) productModelUrl(model.path).then(value => { if (current) setUrl(value) }).catch(() => { if (current) setModelError('Não foi possível carregar o modelo. Confira sua conexão e as permissões de armazenamento.') })
     return () => { current = false }
   }, [model?.path])
+  useEffect(() => {
+    const viewer = viewerRef.current
+    if (!url || !viewer) return
+    setViewerStatus('loading')
+    const onLoad = () => setViewerStatus('loaded')
+    const onError = () => { setViewerStatus('error'); setModelError('Não foi possível carregar o modelo 3D. Verifique o arquivo, a conexão e a configuração de acesso ao armazenamento.') }
+    viewer.addEventListener('load', onLoad)
+    viewer.addEventListener('error', onError)
+    return () => { viewer.removeEventListener('load', onLoad); viewer.removeEventListener('error', onError) }
+  }, [url])
   async function upload(files: File[]) {
     if (!company || !product || !canEdit) return
     setBusy(true); setProgress(0); setModelError('')
@@ -48,7 +61,8 @@ export default function AugmentedRealityPage({ notify }: { notify: (message: str
       {error && <p role="alert" className="pf-ar-error">{error}</p>}
       {!loading && !products.length && <p>Cadastre um produto na Ficha Técnica para começar.</p>}
       {product && <>
-        <div className="pf-ar-viewer">{url ? <model-viewer key={url} src={url} alt={`Modelo 3D de ${product.descricao}`} camera-controls auto-rotate ar ar-modes="webxr scene-viewer quick-look" shadow-intensity="1" onError={() => setModelError('Não foi possível visualizar este modelo. Verifique se o arquivo GLB está completo e válido.')}><button slot="ar-button" className="pf-ar-action"><Smartphone size={18}/> Ver no meu ambiente</button></model-viewer> : <div className="pf-ar-placeholder"><Box size={42}/><strong>{model ? 'Carregando modelo...' : 'Nenhum modelo vinculado'}</strong><span>Envie um arquivo 3D para visualizar este produto.</span></div>}</div>
+        <div className="pf-ar-viewer">{url ? <model-viewer ref={viewerRef} key={url} src={url} alt={`Modelo 3D de ${product.descricao}`} camera-controls auto-rotate ar ar-modes="webxr scene-viewer quick-look" shadow-intensity="1" onError={() => setModelError('Não foi possível visualizar este modelo. Verifique se o arquivo GLB está completo e válido.')}><button slot="ar-button" className="pf-ar-action"><Smartphone size={18}/> Ver no meu ambiente</button></model-viewer> : <div className="pf-ar-placeholder"><Box size={42}/><strong>{model ? 'Carregando modelo...' : 'Nenhum modelo vinculado'}</strong><span>Envie um arquivo 3D para visualizar este produto.</span></div>}</div>
+        {url && viewerStatus === 'loading' && <p role="status" className="pf-ar-file">Carregando visualização 3D...</p>}
         {model && <p className="pf-ar-file">Modelo: <strong>{model.nome}</strong> · {(model.tamanho / 1024 / 1024).toFixed(1)} MB</p>}
         {modelError && <p role="alert" className="pf-ar-error">{modelError}</p>}
         {canEdit && <div className="pf-ar-actions"><label className="primary-button pf-ar-upload"><Upload size={17}/>{busy ? `Enviando... ${progress}%` : model ? 'Trocar modelo' : 'Enviar modelo 3D'}<input type="file" multiple accept=".glb,.obj,.mtl,.fbx,.stl,.png,.jpg,.jpeg,.webp" disabled={busy} onChange={e => { const files = Array.from(e.target.files || []); e.currentTarget.value = ''; if (files.length) void upload(files) }}/></label>{model && <button type="button" className="secondary-button" disabled={busy} onClick={() => void remove()}><Trash2 size={17}/> Remover modelo</button>}</div>}
