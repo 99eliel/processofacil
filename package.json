@@ -14,13 +14,15 @@
   },
   "dependencies": {
     "@google/model-viewer": "^4.4.0",
+    "@types/three": "^0.183.1",
     "@vitejs/plugin-react": "latest",
     "firebase": "latest",
     "lucide-react": "latest",
     "qrcode.react": "^4.2.0",
     "react": "latest",
     "react-dom": "latest",
-    "react-router-dom": "latest"
+    "react-router-dom": "latest",
+    "three": "^0.183.2"
   },
   "devDependencies": {
     "@types/react": "latest",

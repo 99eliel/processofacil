@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import '@google/model-viewer'
+import { convertModel } from './convertModel'
 import { Box, Smartphone, Trash2, Upload } from 'lucide-react'
 import type { Product } from '../domain/types'
 import { useTenantCollection } from '../hooks/useTenantCollection'
@@ -26,10 +27,10 @@ export default function AugmentedRealityPage({ notify }: { notify: (message: str
     if (model?.path) productModelUrl(model.path).then(value => { if (current) setUrl(value) }).catch(() => { if (current) setModelError('Não foi possível carregar o modelo. Confira sua conexão e as permissões de armazenamento.') })
     return () => { current = false }
   }, [model?.path])
-  async function upload(file: File) {
+  async function upload(files: File[]) {
     if (!company || !product || !canEdit) return
     setBusy(true); setProgress(0); setModelError('')
-    try { await saveProductModel(company, product.codigo, user.uid, file, setProgress); notify('Modelo 3D vinculado ao produto!') }
+    try { const file = await convertModel(files); await saveProductModel(company, product.codigo, user.uid, file, setProgress); notify('Modelo 3D vinculado ao produto!') }
     catch (e) { setModelError(e instanceof Error ? e.message : 'Não foi possível enviar o modelo.') }
     finally { setBusy(false) }
   }
@@ -50,9 +51,9 @@ export default function AugmentedRealityPage({ notify }: { notify: (message: str
         <div className="pf-ar-viewer">{url ? <model-viewer key={url} src={url} alt={`Modelo 3D de ${product.descricao}`} camera-controls auto-rotate ar ar-modes="webxr scene-viewer quick-look" shadow-intensity="1" onError={() => setModelError('Não foi possível visualizar este modelo. Verifique se o arquivo GLB está completo e válido.')}><button slot="ar-button" className="pf-ar-action"><Smartphone size={18}/> Ver no meu ambiente</button></model-viewer> : <div className="pf-ar-placeholder"><Box size={42}/><strong>{model ? 'Carregando modelo...' : 'Nenhum modelo vinculado'}</strong><span>Envie um arquivo 3D para visualizar este produto.</span></div>}</div>
         {model && <p className="pf-ar-file">Modelo: <strong>{model.nome}</strong> · {(model.tamanho / 1024 / 1024).toFixed(1)} MB</p>}
         {modelError && <p role="alert" className="pf-ar-error">{modelError}</p>}
-        {canEdit && <div className="pf-ar-actions"><label className="primary-button pf-ar-upload"><Upload size={17}/>{busy ? `Enviando... ${progress}%` : model ? 'Trocar modelo' : 'Enviar modelo 3D'}<input type="file" accept=".glb,model/gltf-binary" disabled={busy} onChange={e => { const file = e.target.files?.[0]; e.currentTarget.value = ''; if (file) void upload(file) }}/></label>{model && <button type="button" className="secondary-button" disabled={busy} onClick={() => void remove()}><Trash2 size={17}/> Remover modelo</button>}</div>}
+        {canEdit && <div className="pf-ar-actions"><label className="primary-button pf-ar-upload"><Upload size={17}/>{busy ? `Enviando... ${progress}%` : model ? 'Trocar modelo' : 'Enviar modelo 3D'}<input type="file" multiple accept=".glb,.obj,.mtl,.fbx,.stl,.png,.jpg,.jpeg,.webp" disabled={busy} onChange={e => { const files = Array.from(e.target.files || []); e.currentTarget.value = ''; if (files.length) void upload(files) }}/></label>{model && <button type="button" className="secondary-button" disabled={busy} onClick={() => void remove()}><Trash2 size={17}/> Remover modelo</button>}</div>}
         {!canEdit && <p>Somente administradores e engenharia podem enviar ou remover modelos.</p>}
-        <p className="pf-ar-hint">Use um arquivo <strong>.glb</strong> completo, com texturas incorporadas, de até 50 MB. No celular compatível, toque em “Ver no meu ambiente”. A disponibilidade depende do aparelho e navegador; no computador é possível girar e ampliar o modelo 3D.</p>
+        <p className="pf-ar-hint">Envie um modelo GLB, OBJ, FBX ou STL de até 50 MB. Para OBJ, selecione junto o arquivo MTL e todas as texturas. Os modelos são convertidos para GLB antes do envio. No celular compatível, toque em “Ver no meu ambiente”. A disponibilidade depende do aparelho e navegador; no computador é possível girar e ampliar o modelo 3D.</p>
       </>}
     </div>
   </section>
