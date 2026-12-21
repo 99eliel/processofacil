@@ -3,6 +3,7 @@ import { ArrowLeft, Check, CheckCircle2, ChevronRight, FileText, HelpCircle, Hom
 import { useSystem } from './system/SystemProvider'
 import TechnicalSheetsPage from './pages/TechnicalSheetsPage'
 import PopPage from './pages/PopPage'
+import ProductionOrdersPage from './pages/ProductionOrdersPage'
 const AugmentedRealityPage = lazy(() => import('./pages/AugmentedRealityPage'))
 import LoadStudyPage from './pages/LoadStudyPage'
 import EmployeesPage from './pages/EmployeesPage'
@@ -33,7 +34,7 @@ export default function App() {
   const system = useSystem()
   const [toast, setToast] = useState('')
   const [helpOpen, setHelpOpen] = useState(false)
-  const [page, setPage] = useState<'home' | 'ficha' | 'pop' | 'carga' | 'funcionarios' | 'realidade-aumentada'>('home')
+  const [page, setPage] = useState<'home' | 'ficha' | 'pop' | 'carga' | 'funcionarios' | 'realidade-aumentada' | 'ordens-producao'>('home')
   const [sheetVisited, setSheetVisited] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
@@ -43,9 +44,10 @@ export default function App() {
   const sheetRev = Number(sheetQuery.get('rev')??0)
   const sheetCompany = sheetQuery.get('empresa')??''
   const focusId = location.pathname.startsWith('/pop/') ? location.pathname.slice(5) : ''
-  useEffect(() => { if (location.pathname === '/pop' || location.pathname.startsWith('/pop/')) setPage('pop'); else if (location.pathname === '/realidade-aumentada') setPage('realidade-aumentada'); else if (location.pathname === '/carga') setPage('carga'); else if (location.pathname === '/funcionarios') setPage('funcionarios'); else if (location.pathname === '/ficha') { setSheetVisited(true); setPage('ficha') } else setPage('home') }, [location.pathname])
+  useEffect(() => { if (location.pathname === '/pop' || location.pathname.startsWith('/pop/')) setPage('pop'); else if (location.pathname === '/ordens-producao') setPage('ordens-producao'); else if (location.pathname === '/realidade-aumentada') setPage('realidade-aumentada'); else if (location.pathname === '/carga') setPage('carga'); else if (location.pathname === '/funcionarios') setPage('funcionarios'); else if (location.pathname === '/ficha') { setSheetVisited(true); setPage('ficha') } else setPage('home') }, [location.pathname])
   const openCapacity = () => { setPage('carga'); navigate('/carga'); window.scrollTo(0, 0) }
   const openEmployees = () => { setPage('funcionarios'); navigate('/funcionarios'); window.scrollTo(0, 0) }
+  const openOrders = () => { setPage('ordens-producao'); navigate('/ordens-producao'); window.scrollTo(0, 0) }
   const openAr = () => { setPage('realidade-aumentada'); navigate('/realidade-aumentada'); window.scrollTo(0, 0) }
   const openPop = () => { setPage('pop'); navigate('/pop'); window.scrollTo(0, 0) }
   const openSheet = () => { setSheetVisited(true); setPage('ficha'); navigate('/ficha'); window.scrollTo(0, 0) }
@@ -101,13 +103,13 @@ export default function App() {
                 className={`pf-reference-item pf-reference-item-${stage.status}`}
                 title={stage.title + ' — ' + status}
                 aria-label={stage.title + ' — ' + status}
-                onClick={active ? (stage.id === 'realidade-aumentada' ? openAr : stage.id === 'pop' ? openPop : stage.id === 'carga' ? openCapacity : stage.id === 'funcionarios' ? openEmployees : openSheet) : undefined}>
+                onClick={active ? (stage.id === 'ordens-producao' ? openOrders : stage.id === 'realidade-aumentada' ? openAr : stage.id === 'pop' ? openPop : stage.id === 'carga' ? openCapacity : stage.id === 'funcionarios' ? openEmployees : openSheet) : undefined}>
                 <span className="pf-reference-circle" aria-hidden="true">{active ? <Check size={29} strokeWidth={3.5}/> : <Lock size={18} strokeWidth={2}/>}</span>
                 <span className="pf-reference-label">{stage.id === 'carga' ? 'Carga Máq. e M.O.' : stage.title}</span>
               </button>
             })}
           </nav>
-          <p className="pf-reference-note">Ficha Técnica <span>·</span> POP <span>·</span> Carga Máq. e M.O. <span>·</span> Máquinas e Funcionários</p>
+          <p className="pf-reference-note">Ficha Técnica <span>·</span> POP <span>·</span> Carga Máq. e M.O. <span>·</span> Máquinas e Funcionários <span>·</span> Ordens de Produção</p>
         </section>}
         {sheetVisited && <div hidden={page !== 'ficha'} className="pf-sheet-module">
           <button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button>
@@ -119,6 +121,7 @@ export default function App() {
         </div>}
         {page === 'carga' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><LoadStudyPage key={system.activeCompany?.id||'none'} notify={notify} onOpenEmployees={openEmployees}/></>}
         {page === 'funcionarios' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><div className="pf-resource-tabs" role="group" aria-label="Cadastros de produção"><button className={!machinesTab?'primary-button':'secondary-button'} onClick={()=>navigate('/funcionarios')}>FUNCIONÁRIOS</button><button className={machinesTab?'primary-button':'secondary-button'} onClick={()=>navigate('/funcionarios?aba=maquinas')}>MÁQUINAS</button></div>{machinesTab?<MachinesPage key={system.activeCompany?.id||'none'} notify={notify}/>:<EmployeesPage key={system.activeCompany?.id||'none'} notify={notify}/>} </>}
+        {page === 'ordens-producao' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><ProductionOrdersPage key={system.activeCompany?.id || 'none'} notify={notify}/></>}
         {page === 'realidade-aumentada' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><Suspense fallback={<p>Carregando visualizador 3D...</p>}><AugmentedRealityPage key={system.activeCompany?.id || 'none'} notify={notify}/></Suspense></>}
         {page === 'pop' && <><button type="button" className="pf-module-back" onClick={openHome}><ArrowLeft size={17}/> Voltar aos módulos</button><PopPage key={focusId || 'library'} notify={notify} focusId={focusId} onLinked={()=>setSheetVisited(false)}/></>}
       </main>

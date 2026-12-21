@@ -1,3 +1,5 @@
+import { orderTimes } from '../domain/orderTime'
+import { formatStandardMinutes } from '../domain/technicalEnhancements'
 import { completeProductionOrder, type ProductionBalance } from '../firebase/productionLedger'
 import { useEffect, useState } from 'react'
 import { orderProgress, stepProgress } from '../domain/progressEngine'
@@ -94,7 +96,7 @@ export default function ProductionOrdersPage({ notify, openProduction, initialOr
 
   const firstStage = [...workflow.etapas].sort((a, b) => a.ordem - b.ordem)[0] ?? null
   const profiles = auth.activeMembership?.perfis ?? []
-  const canRelease = profiles.some((role) => ['admin', 'ppcp', 'planejamento'].includes(role)) || auth.activeCompany?.ownerUid === user?.uid
+  const canRelease = profiles.some((role) => ['admin', 'pcp'].includes(role))
 
   const newDraftItem = (): DraftItem => ({
     id: crypto.randomUUID(),
@@ -335,8 +337,8 @@ export default function ProductionOrdersPage({ notify, openProduction, initialOr
           <OrderStatus status={selected.status} />
           {openProduction && !selected.excluido && ['liberada', 'em_fluxo', 'reprovada'].includes(selected.status) &&
             <button className="secondary-button compact" onClick={() => openProduction(selected.id)}><Factory size={15}/> Abrir produção</button>}
-          {!selected.excluido && <button className="secondary-button compact" disabled={busy} onClick={() => openEditOrder(selected)}><Edit3 size={15} /> Editar</button>}
-          <button className={selected.excluido ? 'secondary-button compact' : 'danger-button compact'} disabled={busy} onClick={() => void toggleDeleted(selected)}>
+          {canRelease && !selected.excluido && <button className="secondary-button compact" disabled={busy} onClick={() => openEditOrder(selected)}><Edit3 size={15} /> Editar</button>}
+          <button hidden={!canRelease} className={selected.excluido ? 'secondary-button compact' : 'danger-button compact'} disabled={busy} onClick={() => void toggleDeleted(selected)}>
             {selected.excluido ? <RotateCcw size={15} /> : <Trash2 size={15} />} {selected.excluido ? 'Restaurar' : 'Excluir'}
           </button>
         </div>
@@ -371,18 +373,23 @@ export default function ProductionOrdersPage({ notify, openProduction, initialOr
           <div className="panel-head"><div><span className="section-kicker">Fluxo</span><h3>{stage?.nome ?? statusLabel(selected.status)}</h3></div><Factory size={20} /></div>
           {selected.excluido && <div className="info-banner"><Trash2 size={18} /><div><strong>OP excluída</strong><span>Restaure esta ordem para voltar a operá-la.</span></div></div>}
           {selected.status === 'rascunho' && !selected.excluido && <>
-            <p className="helper-text">Ao liberar, o sistema exige FT padrão de todos os produtos e congela revisão e kit. Antes disso, o rascunho pode ser alterado ou cancelado.</p>
+            <p className="helper-text">Ao liberar, a OP registra a ficha técnica aprovada, os tempos padrão e os materiais de cada produto. Todas as operações precisam ter tempo informado. Até a liberação, o rascunho pode ser alterado.</p>
             <div className="draft-order-actions">
-              <button className="secondary-button" disabled={busy} onClick={() => openEditOrder(selected)}><Edit3 size={16} /> Editar itens</button>
+              <button className="secondary-button" disabled={busy || !canRelease} onClick={() => openEditOrder(selected)}><Edit3 size={16} /> Editar itens</button>
               <button className="primary-button" disabled={!canRelease || busy} onClick={() => release(selected)}><Send size={16} /> Liberar OP</button>
-              <button className="danger-button" disabled={busy} onClick={() => cancelDraft(selected)}><Ban size={16} /> Cancelar OP</button>
+              <button className="danger-button" disabled={busy || !canRelease} onClick={() => cancelDraft(selected)}><Ban size={16} /> Cancelar OP</button>
             </div>
           </>}
-          {['liberada', 'em_fluxo'].includes(selected.status) && !selected.excluido && !stage && <button className="primary-button" disabled={busy} onClick={() => void finishProduction(selected)}>Concluir OP (conferir quantidades)</button>}
+          {canRelease && ['liberada', 'em_fluxo'].includes(selected.status) && !selected.excluido && !stage && <button className="primary-button" disabled={busy} onClick={() => void finishProduction(selected)}>Concluir OP (conferir quantidades)</button>}
           {selected.status === 'em_fluxo' && !selected.excluido && stage && <><p className="helper-text">Responsáveis: {stage.perfis.join(', ')}.</p><button className="primary-button" disabled={busy} onClick={() => advance(selected)}>Concluir etapa <ArrowRight size={16} /></button></>}
           {selected.status === 'concluida' && !selected.excluido && <div className="form-success">Fluxo concluído. O histórico da OP permanece preservado.</div>}
         </section>
       </div>
+
+      <section className="panel">
+        <h3>Operações e tempos da ordem</h3>
+        {selected.status === 'rascunho' ? <p className="helper-text">Os tempos serão copiados da ficha técnica aprovada quando você liberar a ordem. O rascunho ainda não reserva uma revisão.</p> : orderTimes(selected.itens, selected.operacoes ?? []).map(({item,ops,perPiece,total}) => <div key={item.id} style={{marginBottom:20}}><strong>{item.produtoCodigo} · {item.produtoDescricao} · REV {item.revisao ?? '—'}</strong><p>Quantidade: {item.quantidadeTotal} · Tempo por peça: {formatStandardMinutes(perPiece)} min · Tempo total da ordem: {formatStandardMinutes(total)} min</p>{!ops.length ? <p>Esta ordem não possui operações registradas.</p> : <div className="table-wrap"><table><thead><tr><th>Processo</th><th>Máquina</th><th>Tempo por peça</th><th>Tempo para quantidade</th></tr></thead><tbody>{ops.map(task=><tr key={task.id}><td>{task.operacao.nome}</td><td>{task.operacao.maquina || '—'}</td><td>{formatStandardMinutes(task.operacao.tempoPadraoMin)} min</td><td>{formatStandardMinutes(typeof task.operacao.tempoPadraoMin === 'number' ? task.operacao.tempoPadraoMin * item.quantidadeTotal : null)} min</td></tr>)}</tbody></table></div>}</div>)}
+      </section>
 
       <details className="panel pf-order-expand">
         <summary><strong>Materiais necessários (kit congelado)</strong><span>{selected.kit.length} linhas · Ver detalhes</span></summary>
@@ -411,12 +418,12 @@ export default function ProductionOrdersPage({ notify, openProduction, initialOr
 
   return <>
     <section className="page-intro">
-      <div><span className="section-kicker">Planejamento</span><h2>Ordens de Produção</h2><p>OPs reais com vários produtos, variantes e kit congelado a partir das revisões padrão.</p></div>
+      <div><span className="section-kicker">Planejamento</span><h2>Ordens de Produção</h2><p>Crie ordens por produto e quantidade. Na liberação, os processos e tempos são copiados da ficha técnica aprovada.</p></div>
       <div className="page-intro-actions">
         <button className={`filter-button ${showDeleted ? 'filter-active danger-filter' : ''}`} onClick={() => setShowDeleted((value) => !value)}>
           {showDeleted ? <RotateCcw size={17} /> : <Trash2 size={17} />} {showDeleted ? 'Voltar às OPs' : 'Excluídas'}
         </button>
-        <button className="primary-button" onClick={openNewOrder}><Plus size={18} /> Nova OP</button>
+        {canRelease && <button className="primary-button" onClick={openNewOrder}><Plus size={18} /> Nova OP</button>}
       </div>
     </section>
     <section className="pf-orders-filters" aria-label="Encontrar ordens de produção">
@@ -457,8 +464,8 @@ export default function ProductionOrdersPage({ notify, openProduction, initialOr
             </div>}
           </button>
           <div className="op-card-actions">
-            {!order.excluido && <button title="Editar" onClick={() => openEditOrder(order)}><Edit3 size={15} /> Editar</button>}
-            <button className={order.excluido ? 'restore-action' : 'danger-action'} onClick={() => void toggleDeleted(order)}>
+            {canRelease && !order.excluido && <button title="Editar" onClick={() => openEditOrder(order)}><Edit3 size={15} /> Editar</button>}
+            <button hidden={!canRelease} className={order.excluido ? 'restore-action' : 'danger-action'} onClick={() => void toggleDeleted(order)}>
               {order.excluido ? <RotateCcw size={15} /> : <Trash2 size={15} />} {order.excluido ? 'Restaurar' : 'Excluir'}
             </button>
           </div>

@@ -6,6 +6,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore'
 import { db } from './config'
+import { requireTimedOperations } from '../domain/orderTime'
 import type {
   BomLine,
   FrozenKitLine,
@@ -33,12 +34,13 @@ export async function createProductionOrder(
   input: { prazo?: string; observacao?: string; itens: NewOrderItem[] },
 ) {
   const orderRef = doc(collection(db, 'empresas', empresaId, 'ordensProducao'))
-  const counterRef = doc(db, 'empresas', empresaId, 'contadores', 'ordensProducao')
+  const counterRef = doc(db, 'empresas', empresaId, 'ordensProducao', '__sequencia__')
+  const legacyCounterRef = doc(db, 'empresas', empresaId, 'contadores', 'ordensProducao')
   const auditRef = doc(collection(db, 'empresas', empresaId, 'auditoria'))
 
   return runTransaction(db, async (transaction) => {
-    const counterSnap = await transaction.get(counterRef)
-    const next = Number(counterSnap.data()?.ultimo ?? 0) + 1
+    const [counterSnap, legacyCounter] = await Promise.all([transaction.get(counterRef), transaction.get(legacyCounterRef)])
+    const next = Math.max(Number(counterSnap.data()?.ultimo ?? 0), Number(legacyCounter.data()?.ultimo ?? 0)) + 1
     const numero = `OP-${new Date().getFullYear()}-${String(next).padStart(4, '0')}`
 
     const itens: ProductionOrderItemRecord[] = input.itens.map((item) => ({
@@ -140,7 +142,7 @@ export async function releaseProductionOrder(
       if (!revisionSnap.exists()) throw new Error(`A revisão vigente do produto ${item.produtoCodigo} não foi encontrada.`)
       const revision = { id: revisionSnap.id, ...revisionSnap.data() } as TechnicalRevision
       if (revision.status !== 'padrao') throw new Error(`A revisão vigente do produto ${item.produtoCodigo} não está publicada.`)
-      if (!(revision.operacoes ?? []).length) throw new Error(`O produto ${item.produtoCodigo} não tem operações no Passaporte publicado. Configure as operações antes de liberar a OP.`)
+      requireTimedOperations(revision.operacoes ?? [], item.produtoCodigo)
 
       frozenItems.push({ ...item, revisao: vigente })
 
