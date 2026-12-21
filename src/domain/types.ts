@@ -293,6 +293,8 @@ export type TechnicalProductDna = {
 }
 
 export type TechnicalRevision = {
+  /** Controle local para detectar alterações externas nas operações. */
+  operacoesBase?: { valor: string }
   modelagemCodigo?: string
   modelista?: string
   dataCriacaoDocumento?: string

@@ -285,7 +285,7 @@ export default function TechnicalSheetsPage({
     if(!empresaId||!user||busy)return
     if(!auth.activeMembership.perfis.some(role=>['admin','engenharia'].includes(role))){setLocalError('Sem permissão para importar fichas.');return}
     setBusy(true);setLocalError('')
-    try{const p=parseTechnicalImport(await file.text());if(!window.confirm('Importar '+p.revision.produtoCodigo+' como nova ficha em rascunho? Nenhum registro existente será substituído.'))return;const r=await importTechnicalDraft(empresaId,user.uid,p);setSelectedProductCode(r.produtoCodigo);setEditor(r);notify('Ficha Técnica importada. Confira os dados antes de aprovar.')}catch(e){setLocalError(e instanceof Error?e.message:String(e))}finally{setBusy(false)}
+    try{const p=parseTechnicalImport(await file.text());if(!window.confirm('Importar '+p.revision.produtoCodigo+' como nova ficha em rascunho? Nenhum registro existente será substituído.'))return;const r=await importTechnicalDraft(empresaId,user.uid,p);setSelectedProductCode(r.produtoCodigo);setEditor(await getTechnicalRevision(empresaId,r.produtoCodigo,r.numero));notify('Ficha Técnica importada. Confira os dados antes de aprovar.')}catch(e){setLocalError(e instanceof Error?e.message:String(e))}finally{setBusy(false)}
   }
   const openOrCreate = async (product: Product) => {
     if (!empresaId || !user) return

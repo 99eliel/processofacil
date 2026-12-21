@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore'
 import { db } from './config'
 import {operationTimeSummary} from '../domain/technicalEnhancements'
+import {operationSignature,assertOperationsUnchanged} from '../domain/sheetOperationConflict'
 import type { BomLine, Product, TechnicalRevision, TechnicalSheetSummary } from '../domain/types'
 
 function normalizeRevision(id: string, data: Record<string, unknown>): TechnicalRevision {
@@ -18,6 +19,7 @@ function normalizeRevision(id: string, data: Record<string, unknown>): Technical
   return {
     ...raw,
     id,
+    operacoesBase: { valor: operationSignature(raw.operacoes) },
     historicoDesenvolvimento: Array.isArray(raw.historicoDesenvolvimento) ? raw.historicoDesenvolvimento : [],
     construcao: raw.construcao ?? '',
     cliente: raw.cliente ?? '',
@@ -205,7 +207,7 @@ export async function openOrCreateTechnicalDraft(
       alteradoPor: uid,
     })
 
-    return { id: revisionId(next), ...draft } as TechnicalRevision
+    return normalizeRevision(revisionId(next), draft as unknown as Record<string, unknown>)
   })
 }
 
@@ -221,6 +223,7 @@ export async function saveTechnicalDraft(
     const snap = await transaction.get(ref)
     if (!snap.exists()) throw new Error('Revisão não encontrada.')
     const currentStatus = String(snap.data().status)
+    assertOperationsUnchanged(revision.operacoesBase?.valor, snap.data().operacoes)
     if (['padrao', 'obsoleta'].includes(currentStatus)) {
       throw new Error('Uma revisão publicada não pode ser alterada. Crie uma nova revisão.')
     }
@@ -263,6 +266,7 @@ export async function saveTechnicalDraft(
       alteradoPor: uid,
     })
   })
+  if (revision.operacoesBase) revision.operacoesBase.valor = operationSignature(revision.operacoes)
 }
 
 export async function submitTechnicalRevision(
