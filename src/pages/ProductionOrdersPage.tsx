@@ -1,3 +1,4 @@
+import ProductionOrderPrintDialog from '../components/ProductionOrderPrintDialog'
 import { orderTimes } from '../domain/orderTime'
 import { formatStandardMinutes } from '../domain/technicalEnhancements'
 import { completeProductionOrder, type ProductionBalance } from '../firebase/productionLedger'
@@ -15,6 +16,7 @@ import {
   Search,
   Filter,
   Plus,
+  Printer,
   RotateCcw,
   Send,
   Trash2,
@@ -58,6 +60,7 @@ export default function ProductionOrdersPage({ notify, openProduction, initialOr
   const [modal, setModal] = useState(false)
   const [editingOrderId, setEditingOrderId] = useState('')
   const [metadataOnly, setMetadataOnly] = useState(false)
+  const [printOpen, setPrintOpen] = useState(false)
   const [selected, setSelected] = useState<ProductionOrderRecord | null>(null)
   const [prazo, setPrazo] = useState('')
   const [observacao, setObservacao] = useState('')
@@ -335,6 +338,7 @@ export default function ProductionOrdersPage({ notify, openProduction, initialOr
         <div><span className="op-number">{selected.numero}</span><h2>{selected.itens.length} produto(s)</h2><p>{selected.prazo ? `Necessidade: ${selected.prazo}` : 'Necessidade não informada'} · {selected.kit.length} linha(s) de kit</p>{selected.observacao && <small className="op-observation">{selected.observacao}</small>}</div>
         <div className="detail-hero-actions">
           <OrderStatus status={selected.status} />
+          <button type="button" className="secondary-button compact" onClick={() => setPrintOpen(true)}><Printer size={15}/> Imprimir / PDF</button>
           {openProduction && !selected.excluido && ['liberada', 'em_fluxo', 'reprovada'].includes(selected.status) &&
             <button className="secondary-button compact" onClick={() => openProduction(selected.id)}><Factory size={15}/> Abrir produção</button>}
           {canRelease && !selected.excluido && <button className="secondary-button compact" disabled={busy} onClick={() => openEditOrder(selected)}><Edit3 size={15} /> Editar</button>}
@@ -364,6 +368,7 @@ export default function ProductionOrdersPage({ notify, openProduction, initialOr
         </section>
       })()}
 
+      {printOpen && <ProductionOrderPrintDialog company={auth.activeCompany?.nomeFantasia || auth.activeCompany?.nome || ''} order={selected} onClose={() => setPrintOpen(false)}/>}
       <div className="two-columns">
         <section className="panel">
           <div className="panel-head"><div><span className="section-kicker">Produtos congelados</span><h3>Itens da OP</h3></div><PackageCheck size={20} /></div>
