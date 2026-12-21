@@ -34,7 +34,7 @@ export async function createProductionOrder(
   input: { prazo?: string; observacao?: string; itens: NewOrderItem[] },
 ) {
   const orderRef = doc(collection(db, 'empresas', empresaId, 'ordensProducao'))
-  const counterRef = doc(db, 'empresas', empresaId, 'ordensProducao', '__sequencia__')
+  const counterRef = doc(db, 'empresas', empresaId, 'ordensProducao', 'contador-sequencia-op')
   const legacyCounterRef = doc(db, 'empresas', empresaId, 'contadores', 'ordensProducao')
   const auditRef = doc(collection(db, 'empresas', empresaId, 'auditoria'))
 

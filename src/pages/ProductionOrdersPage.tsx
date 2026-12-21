@@ -478,7 +478,7 @@ export default function ProductionOrdersPage({ notify, openProduction, initialOr
       })}</div>}
 
     {modal && <div className="modal-backdrop"><section className="form-modal op-modal">
-      <div className="modal-head"><div><span className="section-kicker">CADASTRO SIMPLIFICADO</span><h2>{editingOrderId ? 'Editar Ordem de Produção' : 'Nova Ordem de Produção'}</h2>
+      <div className="modal-head"><div><span className="section-kicker">CADASTRO SIMPLIFICADO</span><h2 style={{color:'#173447'}}>{editingOrderId ? 'Editar Ordem de Produção' : 'Nova Ordem de Produção'}</h2>
         {!editingOrderId && <p className="helper-text">Selecione o produto e informe a quantidade. Os demais detalhes são opcionais.</p>}</div><button className="icon-button" onClick={() => setModal(false)}><X size={18} /></button></div>
       <div className="op-form-body">
         <label className="editor-label"><span>Necessidade (data desejada)</span><input type="date" value={prazo} onChange={(e) => setPrazo(e.target.value)} /></label>
