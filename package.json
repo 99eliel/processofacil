@@ -13,13 +13,14 @@
     "test": "node --test src/domain/*.test.mjs"
   },
   "dependencies": {
+    "@google/model-viewer": "^4.4.0",
     "@vitejs/plugin-react": "latest",
     "firebase": "latest",
     "lucide-react": "latest",
+    "qrcode.react": "^4.2.0",
     "react": "latest",
     "react-dom": "latest",
-    "react-router-dom": "latest",
-    "qrcode.react": "^4.2.0"
+    "react-router-dom": "latest"
   },
   "devDependencies": {
     "@types/react": "latest",

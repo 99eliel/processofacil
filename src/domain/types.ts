@@ -95,6 +95,7 @@ export type Product = {
   descricao: string
   classificacoes: Record<string, string>
   revisaoVigente?: number
+  modelo3d?: { path: string; nome: string; tamanho: number } | null
   status: 'ativo' | 'inativo'
   excluido?: boolean
   excluidoEm?: unknown
