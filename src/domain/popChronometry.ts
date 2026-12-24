@@ -12,6 +12,12 @@ export function cycleResults(samplesMs:number[],tolerancePct:number,dailyMinutes
  const result=studyTimes(samplesMs.map((ms,i)=>({id:String(i),seconds:ms/1000,source:'POP'})),tolerancePct,tolerancePct)
  return {...result,hour:result.standardMin&&result.standardMin>0?60/result.standardMin:null,day:result.standardMin&&result.standardMin>0?dailyMinutes/result.standardMin:null}
 }
+/** Reuse the very same filter and allowance as the saved calculation. */
+export function explainCycleStudy(study:PopCycleStudy,storedMinutes:number|null){
+ const result=cycleResults(study.samplesMs,study.tolerancePct,study.dailyMinutes)
+ const included=new Set(result.accepted.map(s=>s.id))
+ return {...result,cycles:study.samplesMs.map((ms,i)=>({number:i+1,seconds:ms/1000,accepted:included.has(String(i))})),matchesStored:storedMinutes!==null&&result.standardMin!==null&&Math.abs(storedMinutes-result.standardMin)<1e-7}
+}
 /** A study is stored atomically; consumers import each cycle separately, never its total. */
 export function expandCycleMarker(m:PopTimeMarker):PopTimeMarker[]{
  const {cycleStudy,...base}=m

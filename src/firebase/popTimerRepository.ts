@@ -1,5 +1,5 @@
 
-import {collection,doc,onSnapshot,query,where,runTransaction,serverTimestamp} from 'firebase/firestore'
+import {collection,doc,getDoc,onSnapshot,query,where,runTransaction,serverTimestamp} from 'firebase/firestore'
 import {db} from './config'
 import {expandCycleMarker,validCycleStudy,validChronometryDraft,type ChronometryDraft,type SavedChronometryDraft} from '../domain/popChronometry'
 import {applyMeasuredTime,type ProductChronometryTarget} from '../domain/productChronometry'
@@ -14,6 +14,14 @@ export function subscribePopMarkers(company:string,popId:string,onData:(m:PopTim
 export function subscribePopStudies(company:string,popId:string,onData:(m:PopTimeMarker[])=>void,onError:(e:Error)=>void){
  const q=query(collection(db,'empresas',company,'popTimeMarkers'),where('popId','==',popId))
  return onSnapshot(q,snap=>onData(snap.docs.map(d=>({...d.data(),id:d.id} as PopTimeMarker)).filter(m=>validCycleStudy(m.cycleStudy)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))),onError)
+}
+/** Read the exact study that supplied the sheet time, not the latest study on the POP. */
+export async function getLinkedChronometryStudy(company:string,popId:string,studyId:string):Promise<PopTimeMarker|null>{
+ const snap=await getDoc(doc(db,'empresas',company,'popTimeMarkers',studyId))
+ if(!snap.exists())return null
+ const data=snap.data()
+ if(data.popId!==popId||!validCycleStudy(data.cycleStudy))return null
+ return {...data,id:snap.id} as PopTimeMarker
 }
 function canonicalStudy(value:unknown){if(!validCycleStudy(value))return null;return [value.operation,value.machine,value.operator,value.operatorId,value.phase,value.samplesMs,value.tolerancePct,value.dailyMinutes]}
 export async function savePopMarker(company:string,m:PopTimeMarker,draftRevision?:number,sheetTarget?:ProductChronometryTarget) {
