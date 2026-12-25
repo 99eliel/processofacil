@@ -45,11 +45,12 @@ jobs:
           rm -rf assets
           cp dist/index.html index.html
           cp -R dist/assets assets
+          cp dist/vitallice/index.html vitallice/index.html
           if [ -f dist/sw.js ]; then cp dist/sw.js sw.js; fi
           touch .nojekyll
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html assets sw.js .nojekyll
+          git add index.html vitallice/index.html assets sw.js .nojekyll
           if git diff --cached --quiet; then
             echo "Compiled fallback already current."
           else
