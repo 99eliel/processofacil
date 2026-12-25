@@ -26,6 +26,7 @@ const all=c=>[...S[c].values()];
 const get=(c,id)=>S[c].get(id);
 
 /* ================= UTILITÁRIOS ================= */
+const U=v=>String(v??'').trim();
 const esc=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const nf=(v,d=0)=>(isFinite(v)?Number(v):0).toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d});
 const pct=v=>isFinite(v)?nf(v*100,1)+'%':'—';
@@ -715,10 +716,11 @@ function svgLayout(D,lay,sel,paraPng){const N=D.L.length,auto=posAuto(N,lay.mode
  g+=`<g font-family="Inter,Arial,sans-serif" font-size="10" fill="${ink}"><path d="M14 ${H-14}h${PX}" stroke="${ink}" stroke-width="2"/><text x="${14+PX/2}" y="${H-20}" text-anchor="middle">1 m</text></g>`;
  return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W.toFixed(0)} ${H.toFixed(0)}" width="${paraPng?W.toFixed(0):'100%'}" ${paraPng?`height="${H.toFixed(0)}"`:''} style="display:block;max-height:640px;touch-action:none" data-x0="${x0}" data-y0="${y0}" data-px="${PX}">${g}</svg>`,pos,W,H}}
 function fluxoDist(D,pos){let d=0;for(let i=1;i<pos.length;i++)d+=Math.hypot(pos[i].x-pos[i-1].x,pos[i].y-pos[i-1].y);return d}
-R.layout=()=>{const c=cfg(),ps=all('prod').filter(p=>(p.ops||[]).length).sort((a,b)=>a.ref.localeCompare(b.ref));if(!ps.length)return head('Layout da célula','')+emptyBox('Monte uma ficha técnica com operações para desenhar o layout.');
- const p=get('prod',UI.lyProd||UI.balProd)||ps[0];const n=num(UI.lyN)||UI.balPess||pessoasAtivas()||1,m=num(UI.lyM)||c.minDia,e=num(UI.lyE)||c.efPlan;
+R.layout=()=>{const c=cfg(),ps=all('prod').filter(p=>(p.ops||[]).some(o=>num(o.tp)>0)).sort((a,b)=>U(a.ref).localeCompare(U(b.ref)));if(!ps.length)return head('Layout da célula','')+emptyBox('Monte uma ficha técnica com operações e tempos positivos para desenhar o layout.');
+ const p=ps.find(p=>p.id===(UI.lyProd||UI.balProd))||ps[0];const n=num(UI.lyN)||UI.balPess||pessoasAtivas()||1,m=num(UI.lyM)||c.minDia,e=num(UI.lyE)||c.efPlan;
  const temSim=UI.balDraft&&UI.balDraft.pid===p.id,npes=pessoasDe(opsBal(p)).length;let ori=UI.lyOri||(npes<n?'auto':temSim?'sim':'ficha');if(ori==='sim'&&!temSim)ori='ficha';
  const ops=ori==='auto'?distribuir(opsBal(p),n):ori==='sim'?opsBal(p):(p.ops||[]);const D=postosLayout(ops,n,m,e);const lay={...layoutDe(p),...(UI.lyMod?{modelo:UI.lyMod}:{})};
+ if(!D.L.length)return head('Layout da célula','')+emptyBox('Nenhum posto com tempo positivo nesta distribuição. Revise o balanceamento.');
  const V=svgLayout(D,lay,UI.lySel);const dist=fluxoDist(D,V.pos);const N=D.L.length;
  const maqN={};D.L.forEach(s=>s.maqs.forEach(mq=>maqN[mq]=(maqN[mq]||0)+1));
  const ini=UI.lyIni||lsGet('vit-turno')||'07:00',[hh,mi]=ini.split(':').map(Number),horas=Math.ceil(m/60);const hoje=today();
