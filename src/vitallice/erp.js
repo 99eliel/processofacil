@@ -716,7 +716,109 @@ function svgLayout(D,lay,sel,paraPng){const N=D.L.length,auto=posAuto(N,lay.mode
  g+=`<g font-family="Inter,Arial,sans-serif" font-size="10" fill="${ink}"><path d="M14 ${H-14}h${PX}" stroke="${ink}" stroke-width="2"/><text x="${14+PX/2}" y="${H-20}" text-anchor="middle">1 m</text></g>`;
  return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W.toFixed(0)} ${H.toFixed(0)}" width="${paraPng?W.toFixed(0):'100%'}" ${paraPng?`height="${H.toFixed(0)}"`:''} style="display:block;max-height:640px;touch-action:none" data-x0="${x0}" data-y0="${y0}" data-px="${PX}">${g}</svg>`,pos,W,H}}
 function fluxoDist(D,pos){let d=0;for(let i=1;i<pos.length;i++)d+=Math.hypot(pos[i].x-pos[i-1].x,pos[i].y-pos[i-1].y);return d}
-R.layout=()=>{const c=cfg(),ps=all('prod').filter(p=>(p.ops||[]).some(o=>num(o.tp)>0)).sort((a,b)=>U(a.ref).localeCompare(U(b.ref)));if(!ps.length)return head('Layout da célula','')+emptyBox('Monte uma ficha técnica com operações e tempos positivos para desenhar o layout.');
+/* ---------- EDITOR LIVRE DA PLANTA ---------- */
+// A planta visual é independente das operações e do balanceamento.
+const LF_TYPES=[['maquina','Máquina'],['mesa','Mesa / bancada'],['estoque','Estoque / carrinho'],['parede','Parede / divisória'],['entrada','Entrada / saída'],['outro','Outro']];
+const lfClamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lfNum=(v,f)=>Number.isFinite(Number(v))&&v!==''&&v!=null?Number(v):f;
+const lfSize=(v,f)=>lfClamp(lfNum(v,f),3,60);
+const lfId=()=>uid();
+function lfItem(raw={},room={w:12,h:9}){
+ const type=LF_TYPES.some(([k])=>k===raw.type)?raw.type:'maquina',w=lfClamp(lfNum(raw.w,1.25),.25,room.w),h=lfClamp(lfNum(raw.h,.75),.25,room.h);
+ const r=((lfNum(raw.r,0)%360)+360)%360;
+ return {id:U(raw.id)||lfId(),type,name:U(raw.name).slice(0,80)||'Máquina',detail:U(raw.detail).slice(0,80),equipId:U(raw.equipId).slice(0,150),w,h,r,x:lfClamp(lfNum(raw.x,room.w/2),0,room.w),y:lfClamp(lfNum(raw.y,room.h/2),0,room.h)};
+}
+function lfPlan(raw){
+ const room={w:lfSize(raw?.w,12),h:lfSize(raw?.h,9)};
+ const seen=new Set();
+ return {...room,items:(Array.isArray(raw?.items)?raw.items:[]).slice(0,250).map(x=>lfItem(x,room)).filter(x=>!seen.has(x.id)&&seen.add(x.id))};
+}
+function lfSeed(p){
+ const c=cfg(),n=Math.max(1,Math.round(num(UI.lyN)||UI.balPess||pessoasAtivas()||1)),m=num(UI.lyM)||c.minDia,e=num(UI.lyE)||c.efPlan;
+ const temSim=UI.balDraft&&UI.balDraft.pid===p.id;let ori=UI.lyOri||(pessoasDe(opsBal(p)).length<n?'auto':temSim?'sim':'ficha');if(ori==='sim'&&!temSim)ori='ficha';
+ const ops=ori==='auto'?distribuir(opsBal(p),n):ori==='sim'?opsBal(p):(p.ops||[]);
+ const D=postosLayout(ops,n,m,e),lay=layoutDe(p),auto=posAuto(D.L.length,lay.modelo),items=[];
+ D.L.forEach((s,i)=>{const q={...auto[i],...(lay.pos[s.nome]||{})};s.maqs.forEach((name,j)=>{const [dx,dy]=rotv(j*1.65,0,q.r);items.push({id:lfId(),type:isManual(name)?'mesa':'maquina',name,detail:s.nome,x:q.x+dx,y:q.y+dy,w:1.25,h:.75,r:q.r})})});
+ if(!items.length)return lfPlan(null);
+ const minX=Math.min(...items.map(x=>x.x)),minY=Math.min(...items.map(x=>x.y));
+ items.forEach(x=>{x.x+=2-minX;x.y+=2-minY});
+ return lfPlan({w:Math.max(12,...items.map(x=>x.x+2)),h:Math.max(9,...items.map(x=>x.y+2)),items});
+}
+function lfDraft(p){
+ UI.lfDrafts??=new Map();
+ if(!UI.lfDrafts.has(p.id))UI.lfDrafts.set(p.id,{plan:p.layoutLivre?lfPlan(p.layoutLivre):lfSeed(p),base:JSON.stringify(p.layoutLivre??null),dirty:!p.layoutLivre,selected:null,snap:true,zoom:1,history:[]});
+ return UI.lfDrafts.get(p.id);
+}
+function lfChange(d,fn){
+ d.history.push(clean(d.plan));if(d.history.length>30)d.history.shift();
+ fn(d.plan);d.plan=lfPlan(d.plan);d.dirty=true;
+}
+const lfColor=x=>x.type==='maquina'?mqCor(x.name):({mesa:'#876c52',estoque:'#577887',parede:'#707070',entrada:'#21835b',outro:'#7a5c99'}[x.type]||'#707070');
+function lfSvg(plan,selected,zoom=1,exporting=false){
+ const P=64,W=plan.w*P,H=plan.h*P;
+ const g=plan.items.map((x,i)=>{
+  const color=lfColor(x),sel=!exporting&&x.id===selected,ww=x.w*P,hh=x.h*P,txt=x.name.length>26?x.name.slice(0,24)+'…':x.name;
+  const sign=x.type==='maquina'?'<rect x="-14" y="-12" width="28" height="18" rx="3" fill="currentColor"/><path d="M8 -4v10h9" stroke="currentColor" stroke-width="3" fill="none"/>':x.type==='estoque'?'<path d="M-15 -10h30v20h-30zM-5 -10v20M5 -10v20" fill="none" stroke="currentColor" stroke-width="2"/>':x.type==='entrada'?'<path d="M-14 0h27m-8-8 8 8-8 8" fill="none" stroke="currentColor" stroke-width="3"/>':'';
+  return `<g data-lf-item="${esc(x.id)}" transform="translate(${x.x*P} ${x.y*P})" style="cursor:grab" tabindex="${exporting?-1:0}" role="button" aria-label="${esc(x.name)}"><title>${esc(x.name)}${x.detail?' · '+esc(x.detail):''} · ${nf(x.w,2)} × ${nf(x.h,2)} m</title><g transform="rotate(${x.r})" color="${color}"><rect x="${-ww/2}" y="${-hh/2}" width="${ww}" height="${hh}" rx="${x.type==='parede'?1:5}" fill="${color}" fill-opacity="${x.type==='parede'?.55:.16}" stroke="${sel?'#b34a64':color}" stroke-width="${sel?3:1.6}"/>${sign}</g><text y="${Math.max(20,Math.min(65,hh/2+14))}" text-anchor="middle" font-size="12" font-weight="700" fill="#211b1d" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(txt)}</text>${x.detail?`<text y="${Math.max(20,Math.min(65,hh/2+14))+13}" text-anchor="middle" font-size="10" fill="#645c60" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(x.detail.slice(0,27))}</text>`:''}${sel?`<circle cx="${-ww/2}" cy="${-hh/2}" r="4" fill="#b34a64"/>`:''}</g>`
+ }).join('');
+ return `<svg id="lfSvg" xmlns="http://www.w3.org/2000/svg" width="${W*zoom}" height="${H*zoom}" viewBox="0 0 ${W} ${H}" style="display:block;max-width:none;touch-action:none;user-select:none;background:#fff;" role="graphics-document" aria-label="Planta da célula"><defs><pattern id="lfQuarter" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="#eee7e7" stroke-width=".5"/></pattern><pattern id="lfMeter" width="64" height="64" patternUnits="userSpaceOnUse"><rect width="64" height="64" fill="url(#lfQuarter)"/><path d="M64 0H0V64" fill="none" stroke="#d5c8c5" stroke-width="1"/></pattern></defs><rect x="0" y="0" width="${W}" height="${H}" fill="#fff"/><rect x="0" y="0" width="${W}" height="${H}" fill="url(#lfMeter)" stroke="#7e7474" stroke-width="2"/>${g}<path d="M10 ${H-12}h64" stroke="#211b1d" stroke-width="2"/><text x="42" y="${H-17}" fill="#211b1d" text-anchor="middle" font-size="11">1 m</text></svg>`
+}
+function lfProduct(){
+ const ps=all('prod').slice().sort((a,b)=>U(a.ref).localeCompare(U(b.ref),'pt'));
+ return {ps,p:ps.find(p=>p.id===UI.lyProd)||ps.find(p=>p.id===UI.balProd)||ps[0]};
+}
+function freeLayoutRender(){
+ const {ps,p}=lfProduct();
+ const top=head('Layout da célula','Editor livre da planta física. As máquinas adicionadas aqui não alteram a ficha técnica nem a capacidade calculada.',`<button class="btn" id="lfAuto">Voltar ao layout automático</button>`);
+ if(!p)return top+emptyBox('Cadastre um produto para salvar sua planta.');
+ const d=lfDraft(p),s=d.plan.items.find(x=>x.id===d.selected),eq=all('equip').filter(x=>U(x.nome)).sort((a,b)=>U(a.nome).localeCompare(U(b.nome),'pt'));
+ const field=(label,id,v,min,max,step)=>`<label>${label}<input id="${id}" type="number" value="${esc(v)}" min="${min}" max="${max}" step="${step}"></label>`;
+ return top+`<div class="card" style="margin-bottom:12px"><div class="form"><label>Produto<select id="lfP">${opts(ps.map(x=>({v:x.id,t:x.ref})),p.id)}</select></label>${field('Largura da planta (m)','lfW',d.plan.w,3,60,.25)}${field('Comprimento da planta (m)','lfH',d.plan.h,3,60,.25)}<label>Zoom<select id="lfZoom">${[.5,.75,1,1.25,1.5,2].map(v=>`<option value="${v}"${v===d.zoom?' selected':''}>${v*100}%</option>`).join('')}</select></label></div>
+ <div class="row" style="flex-wrap:wrap;margin-top:12px"><button class="btn pri" id="lfSave"${d.dirty?'':' disabled'}>Salvar layout</button><button class="btn" id="lfUndo"${d.history.length?'':' disabled'}>Desfazer</button><button class="btn" id="lfSeed">Copiar postos do balanceamento</button><button class="btn" id="lfClear">Planta vazia</button><button class="btn" id="lfDownload">Baixar planta (SVG)</button><span class="note">${d.dirty?'Alterações não salvas':'Layout salvo'}</span></div></div>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin-bottom:12px"><div class="card"><h2>Adicionar máquina</h2><div class="row"><select id="lfEquip" style="flex:1">${opts(eq.map(x=>({v:x.id,t:x.nome})), '', 'Máquinas cadastradas')}</select><button class="btn pri" id="lfAddEq">Adicionar</button></div><p class="note">Adicione quantas unidades precisar. A quantidade cadastrada não é alterada.</p><div class="form"><label>Tipo<select id="lfType">${LF_TYPES.map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label><label>Nome<input id="lfName" placeholder="Ex.: Overloque 2" maxlength="80"></label></div><button class="btn" id="lfAdd" style="margin-top:8px">+ Adicionar objeto</button></div>
+ <div class="card"><h2>${s?'Objeto selecionado':'Editar objeto'}</h2>${s?`<div class="form"><label>Nome<input id="lfEditName" value="${esc(s.name)}" maxlength="80"></label><label>Observação / posto<input id="lfEditDetail" value="${esc(s.detail)}" maxlength="80"></label>${field('X (m)','lfX',s.x,0,d.plan.w,.25)}${field('Y (m)','lfY',s.y,0,d.plan.h,.25)}${field('Largura (m)','lfIW',s.w,.25,d.plan.w,.25)}${field('Comprimento (m)','lfIH',s.h,.25,d.plan.h,.25)}${field('Ângulo (°)','lfR',s.r,0,359,1)}</div><div class="row" style="flex-wrap:wrap;margin-top:8px"><button class="btn" id="lfRotate">Girar 90°</button><button class="btn" id="lfDup">Duplicar</button><button class="btn del" id="lfDel">Excluir objeto</button></div>`:'<p class="note">Clique ou toque em qualquer máquina na planta para editar, girar, duplicar ou excluir.</p>'}</div></div>
+ <div class="card" style="padding:12px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:10px"><div><b>Planta física · ${esc(p.ref)}</b><div class="note">${d.plan.items.length} objeto(s) · ${nf(d.plan.w*d.plan.h,1)} m² · arraste para posicionar</div></div><label class="row" style="gap:6px"><input id="lfSnap" type="checkbox" style="width:18px;min-height:18px"${d.snap?' checked':''}> Encaixar na grade de 25 cm</label></div><div data-ks="lf-canvas" id="lfCanvas" style="overflow:auto;max-height:65vh;min-height:220px;border:1px solid var(--line);border-radius:8px;background:var(--soft)">${lfSvg(d.plan,d.selected,d.zoom)}</div><p class="note">Cada quadrado maior representa 1 metro. Desative o encaixe para mover livremente. O desenho pode ser salvo por produto e retomado depois.</p></div>`
+}
+function freeLayoutBind(){
+ const on=(id,event,fn)=>{const el=document.getElementById(id);if(el)el[event]=fn};
+ on('lfAuto','onclick',()=>{UI.lyFree=false;render()});
+ const {p}=lfProduct();if(!p)return;
+ const d=lfDraft(p),selected=()=>d.plan.items.find(x=>x.id===d.selected);
+ const change=fn=>{lfChange(d,fn);render()};
+ on('lfP','onchange',e=>{UI.lyProd=e.target.value;UI.lySel=null;UI.lyMod=null;render()});
+ on('lfZoom','onchange',e=>{d.zoom=Number(e.target.value);render()});
+ on('lfSnap','onchange',e=>{d.snap=e.target.checked});
+ for(const [id,k] of [['lfW','w'],['lfH','h']])on(id,'onchange',e=>change(a=>a[k]=lfSize(e.target.value,a[k])));
+ on('lfSave','onclick',async e=>{const b=e.target;b.disabled=true;try{
+  const latest=get('prod',p.id);if(!latest)throw Error('Produto excluído.');
+  if(JSON.stringify(latest.layoutLivre??null)!==d.base)throw Error('O layout foi alterado por outro usuário. Copie sua planta pelo botão Baixar antes de recarregar.');
+  const snapshot=clean(d.plan);await save('prod',{...clean(latest),layoutLivre:snapshot},true);
+  d.base=JSON.stringify(snapshot);d.dirty=JSON.stringify(d.plan)!==d.base;toast('Layout salvo no Firebase');render();
+ }catch(err){toast(err.message||'Não foi possível salvar');b.disabled=false}});
+ on('lfUndo','onclick',()=>{if(d.history.length){d.plan=d.history.pop();d.dirty=JSON.stringify(d.plan)!==d.base;if(!selected())d.selected=null;render()}});
+ on('lfSeed','onclick',()=>confirmar('Substituir a planta livre por uma cópia dos postos do balanceamento? A ficha técnica será preservada.',()=>{const plan=lfSeed(p);change(a=>Object.assign(a,plan));d.selected=null;render()}));
+ on('lfClear','onclick',()=>confirmar('Esvaziar somente a planta livre? Nenhuma máquina será excluída dos cadastros.',()=>{d.selected=null;change(a=>a.items=[])}));
+ const add=(name,type,equipId='')=>{if(d.plan.items.length>=250){toast('Limite de 250 objetos por planta');return}const o=lfItem({name,type,equipId,w:type==='parede'?3:1.25,h:type==='parede'?.25:.75,x:Math.min(d.plan.w-.5,1.5+(d.plan.items.length%5)*1.7),y:Math.min(d.plan.h-.5,1.5+(Math.floor(d.plan.items.length/5)%5)*1.5)},d.plan);d.selected=o.id;change(a=>a.items.push(o))};
+ on('lfAddEq','onclick',()=>{const eq=get('equip',fv('lfEquip'));if(!eq){toast('Selecione uma máquina cadastrada');return}add(eq.nome,'maquina',eq.id)});
+ on('lfAdd','onclick',()=>{const type=fv('lfType'),name=U(fv('lfName'))||LF_TYPES.find(([k])=>k===type)?.[1]||'Objeto';add(name,type)});
+ const update=(key,value)=>{const s=selected();if(!s)return;change(a=>{const x=a.items.find(x=>x.id===s.id);x[key]=value})};
+ for(const [id,k] of [['lfEditName','name'],['lfEditDetail','detail']])on(id,'onchange',e=>update(k,e.target.value));
+ for(const [id,k] of [['lfX','x'],['lfY','y'],['lfIW','w'],['lfIH','h'],['lfR','r']])on(id,'onchange',e=>update(k,lfNum(e.target.value,selected()?.[k])));
+ on('lfRotate','onclick',()=>{if(selected())update('r',selected().r+90)});
+ on('lfDup','onclick',()=>{const s=selected();if(!s||d.plan.items.length>=250)return;const o=lfItem({...s,id:lfId(),x:s.x+1,y:s.y+1},d.plan);d.selected=o.id;change(a=>a.items.push(o))});
+ on('lfDel','onclick',()=>{const id=d.selected;d.selected=null;change(a=>a.items=a.items.filter(x=>x.id!==id))});
+ on('lfDownload','onclick',async()=>{try{const svg=lfSvg(d.plan,null,1,true);await (await getDl()).save({filename:'Planta-'+U(p.ref).replace(/[^\w-]+/g,'-')+'.svg',data:new Blob([svg],{type:'image/svg+xml'})});toast('Planta baixada')}catch(err){toast('Não foi possível baixar a planta')}});
+ const svg=document.getElementById('lfSvg');if(!svg)return;
+ const point=ev=>{const pt=svg.createSVGPoint();pt.x=ev.clientX;pt.y=ev.clientY;const q=pt.matrixTransform(svg.getScreenCTM().inverse());return {x:q.x/64,y:q.y/64}};
+ let drag=null;
+ svg.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;const g=ev.target.closest('[data-lf-item]');if(!g){d.selected=null;render();return}const item=d.plan.items.find(x=>x.id===g.dataset.lfItem);if(!item)return;const q=point(ev);drag={g,id:item.id,ox:item.x-q.x,oy:item.y-q.y,x:item.x,y:item.y,startX:ev.clientX,startY:ev.clientY,moved:false};g.setPointerCapture(ev.pointerId);g.style.cursor='grabbing';ev.preventDefault()});
+ svg.addEventListener('pointermove',ev=>{if(!drag)return;if(Math.hypot(ev.clientX-drag.startX,ev.clientY-drag.startY)>3)drag.moved=true;if(!drag.moved)return;const q=point(ev),snap=v=>d.snap?Math.round(v*4)/4:Math.round(v*100)/100;drag.x=lfClamp(snap(q.x+drag.ox),0,d.plan.w);drag.y=lfClamp(snap(q.y+drag.oy),0,d.plan.h);drag.g.setAttribute('transform',`translate(${drag.x*64} ${drag.y*64})`)});
+ svg.addEventListener('pointerup',()=>{if(!drag)return;const a=drag;drag=null;d.selected=a.id;if(a.moved)change(plan=>{const x=plan.items.find(x=>x.id===a.id);x.x=a.x;x.y=a.y});else render()});
+ svg.addEventListener('pointercancel',()=>{if(drag){drag=null;render()}});
+ svg.addEventListener('keydown',ev=>{const id=ev.target.closest('[data-lf-item]')?.dataset.lfItem;if(!id)return;if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();d.selected=id;render()}});
+}
+
+R.layout=()=>{if(UI.lyFree||!all('prod').some(p=>(p.ops||[]).some(o=>num(o.tp)>0))){UI.lyFree=true;return freeLayoutRender()}const c=cfg(),ps=all('prod').filter(p=>(p.ops||[]).some(o=>num(o.tp)>0)).sort((a,b)=>U(a.ref).localeCompare(U(b.ref)));if(!ps.length)return head('Layout da célula','')+emptyBox('Monte uma ficha técnica com operações e tempos positivos para desenhar o layout.');
  const p=ps.find(p=>p.id===(UI.lyProd||UI.balProd))||ps[0];const n=num(UI.lyN)||UI.balPess||pessoasAtivas()||1,m=num(UI.lyM)||c.minDia,e=num(UI.lyE)||c.efPlan;
  const temSim=UI.balDraft&&UI.balDraft.pid===p.id,npes=pessoasDe(opsBal(p)).length;let ori=UI.lyOri||(npes<n?'auto':temSim?'sim':'ficha');if(ori==='sim'&&!temSim)ori='ficha';
  const ops=ori==='auto'?distribuir(opsBal(p),n):ori==='sim'?opsBal(p):(p.ops||[]);const D=postosLayout(ops,n,m,e);const lay={...layoutDe(p),...(UI.lyMod?{modelo:UI.lyMod}:{})};
@@ -727,7 +829,7 @@ R.layout=()=>{const c=cfg(),ps=all('prod').filter(p=>(p.ops||[]).some(o=>num(o.t
  const fin=all('apont').filter(a=>a.prod===p.id&&a.data===hoje&&(a.selo?a.final:true));const porH=Array(horas).fill(0);fin.forEach(a=>{if(!a.upd)return;const d=new Date(a.upd);const k=Math.floor(((d.getHours()*60+d.getMinutes())-(hh*60+mi))/60);if(k>=0&&k<horas)porH[k]+=num(a.pecas)});
  const selS=D.L.find(s=>s.nome===UI.lySel);
  let acM=0,acR=0;const linhasH=porH.map((r,k)=>{const dur=Math.min(60,m-k*60),meta=D.capH*dur/60;acM+=meta;acR+=r;const t0=new Date(2000,0,1,hh,mi+k*60),t1=new Date(2000,0,1,hh,mi+k*60+dur);const f=d=>pad(d.getHours())+':'+pad(d.getMinutes());return `<tr><td>${f(t0)}–${f(t1)}</td><td class="n">${nf(meta)}</td><td class="n">${nf(acM)}</td><td class="n">${r?nf(r):'<span class="note">—</span>'}</td><td class="n">${nf(acR)}</td><td class="n" style="color:${acR>=acM-0.5?'var(--ok)':'var(--acc)'}">${r||acR?nf(acR-acM):''}</td></tr>`}).join('');
- return head('Layout da célula','Planta da célula de costura montada a partir do balanceamento: cada posto com a costureira, a máquina e as operações, ligados na sequência do fluxo. Arraste os postos para ajustar a posição.')+
+ return head('Layout da célula','Planta da célula de costura montada a partir do balanceamento: cada posto com a costureira, a máquina e as operações, ligados na sequência do fluxo. Arraste os postos para ajustar a posição.', '<button class="btn pri" id="lyFree">Editar layout livremente</button>')+
  `<div class="card"><div class="form"><label>Produto<select id="lyP">${opts(ps.map(x=>({v:x.id,t:x.ref})),p.id)}</select></label><label>Pessoas na célula<input id="lyN" type="number" min="1" value="${n}"></label><label>Minutos por dia<input id="lyM" type="number" step="0.1" value="${m}"></label><label>Eficiência<input id="lyE" type="number" step="0.01" value="${e}"></label>
  <label>Distribuição<select id="lyO"><option value="auto"${ori==='auto'?' selected':''}>Distribuir entre ${n} pessoas</option>${temSim?`<option value="sim"${ori==='sim'?' selected':''}>Simulação do balanceamento</option>`:''}<option value="ficha"${ori==='ficha'?' selected':''}>Como está na ficha técnica</option></select></label>
  <label>Arranjo<select id="lyMod">${[['U','Célula em U'],['serp','Serpentina (2 linhas de frente)'],['linha','Linha reta']].map(([v,t])=>`<option value="${v}"${lay.modelo===v?' selected':''}>${t}</option>`).join('')}</select></label></div></div>
@@ -744,7 +846,7 @@ R.layout=()=>{const c=cfg(),ps=all('prod').filter(p=>(p.ops||[]).some(o=>num(o.t
   ['Máquinas por posto',D.L.filter(s=>s.maqs.length>1).length?`${D.L.filter(s=>s.maqs.length>1).length} posto(s) usam mais de uma máquina: coloque-as lado a lado para a costureira girar a cadeira, sem levantar.`:'Cada posto usa uma única máquina: bom para o ritmo e a qualidade.'],
   ['Deslocamento',`O fluxo percorre ${nf(dist,1)} m. Na célula em U, entrada e saída ficam juntas e a mesma pessoa pode abastecer e retirar.`],
   ['Perda de balanceamento',`${pct(1-D.efBal)} do tempo da célula é espera. Abaixo de 10% é um bom balanceamento.`]].map(([t,x])=>`<div><b>${t}</b><p style="margin:4px 0 0" class="note">${x}</p></div>`).join('')}</div></div>`};
-A.layout=()=>{const c=cfg();[['lyP','lyProd'],['lyN','lyN'],['lyM','lyM'],['lyE','lyE'],['lyO','lyOri'],['lyMod','lyMod']].forEach(([id,k])=>{const el=document.getElementById(id);if(el)el.onchange=async()=>{UI[k]=el.value;if(id==='lyP'){UI.lyMod=null;UI.lySel=null}if(id==='lyMod'){const p=get('prod',fv('lyP'));if(p){await save('prod',{...clean(p),layout:{modelo:el.value,pos:{}}},true)}}render()}});
+A.layout=()=>{if(UI.lyFree){freeLayoutBind();return}const edit=document.getElementById('lyFree');if(edit)edit.onclick=()=>{UI.lyProd=fv('lyP');UI.lyFree=true;render()};const c=cfg();[['lyP','lyProd'],['lyN','lyN'],['lyM','lyM'],['lyE','lyE'],['lyO','lyOri'],['lyMod','lyMod']].forEach(([id,k])=>{const el=document.getElementById(id);if(el)el.onchange=async()=>{UI[k]=el.value;if(id==='lyP'){UI.lyMod=null;UI.lySel=null}if(id==='lyMod'){const p=get('prod',fv('lyP'));if(p){await save('prod',{...clean(p),layout:{modelo:el.value,pos:{}}},true)}}render()}});
  const ini=document.getElementById('lyIni');if(ini)ini.onchange=()=>{UI.lyIni=ini.value;lsSet('vit-turno',ini.value);render()};
  const x=document.getElementById('lyX');if(x)x.onclick=()=>{UI.lySel=null;render()};
  document.querySelectorAll('[data-stsel]').forEach(r=>r.onclick=()=>{UI.lySel=r.dataset.stsel;render();document.getElementById('lyBox')?.scrollIntoView({block:'nearest'})});
