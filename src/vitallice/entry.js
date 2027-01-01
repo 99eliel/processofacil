@@ -2,6 +2,7 @@ import {auth,db,storage} from '../firebase/config'
 import {collection,doc,getDocFromServer,onSnapshot,runTransaction,serverTimestamp} from 'firebase/firestore'
 import {onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'firebase/auth'
 import {ref,uploadBytes,getDownloadURL} from 'firebase/storage'
+import {makeOrderSnapshot,nextOrderNumber,positiveQuantity} from './industrial.mjs'
 import {validCompanyCode} from '../domain/accessProfiles'
 
 const gate=document.getElementById('v2-access'),form=document.getElementById('v2-login'),status=document.getElementById('v2-access-status'),app=document.getElementById('v2-app')
@@ -17,7 +18,52 @@ function current(s){if(session!==s||auth.currentUser?.uid!==s.uid)throw Error('S
 function validId(v){return typeof v==='string'&&v.length>0&&v.length<=150&&!/[\/\\\x00-\x1f]/.test(v)&&v!=='.'&&v!=='..'&&!/^__.*__$/.test(v)}
 function adapter(s){
  const documentRef=(c,id)=>{current(s);if(!allowed.has(c)||!validId(id))throw Error('Registro inválido.');return doc(db,'vitalliceV2',s.company,c,id)}
+ const envelope=(obj)=>{const payload=JSON.stringify(obj);if(new TextEncoder().encode(payload).length>600000)throw Error('Registro acima de 600 KB.');return {id:obj.id,upd:obj.upd,payload,updatedBy:s.uid,updatedAt:serverTimestamp()}}
  return {
+  // A single transaction allocates every number and creates the order(s) with the
+  // current server-side product snapshot. No partial order generation.
+  async createOrders(drafts, observedMax, pedido=null){
+   current(s);if(!drafts.length||drafts.length>100||drafts.some(x=>!positiveQuantity(x.qtd)||!validId(x.prod)))throw Error('Informe produtos e quantidades inteiras positivas (até 100 itens).')
+   const seqRef=documentRef('cfg','sequencia-op');
+   const ids=drafts.map(()=>crypto.randomUUID());
+   return runTransaction(db,async tx=>{
+    current(s);const seq=await tx.get(seqRef);
+    const pedRef=pedido?documentRef('ped',pedido.id):null;
+    const pedDoc=pedRef?await tx.get(pedRef):null;
+    if(pedido&&(!pedDoc.exists()||pedDoc.data().upd!==pedido.upd))throw Error('Pedido alterado por outro usuário. Atualize a tela.')
+    if(pedDoc&&JSON.parse(pedDoc.data().payload).opsGeradas)throw Error('As OPs deste pedido já foram geradas.')
+    const products=await Promise.all(drafts.map(x=>tx.get(documentRef('prod',x.prod))));
+    const stamp=new Date().toISOString();let n=Math.max(Number(observedMax)||0,seq.exists()?Number(JSON.parse(seq.data().payload).ultimo)||0:0);
+    const records=drafts.map((x,i)=>{
+     if(!products[i].exists())throw Error('Ficha técnica não encontrada.');
+     n=nextOrderNumber(n,0);
+     return {...x,id:ids[i],qtd:Number(x.qtd),num:n,upd:stamp,fichaSnapshot:makeOrderSnapshot(JSON.parse(products[i].data().payload)),fichaCongeladaEm:stamp};
+    });
+    const counter={id:'sequencia-op',ultimo:n,upd:stamp};
+    tx.set(seqRef,envelope(counter));records.forEach(o=>tx.set(documentRef('op',o.id),envelope(o)));
+    let updatedPedido=null;
+    if(pedido){updatedPedido={...pedido,status:'Em produção',opsGeradas:records.map(o=>o.id),upd:stamp};tx.set(pedRef,envelope(updatedPedido))}
+    return {records,pedido:updatedPedido,counter};
+   });
+  },
+  async registerProduction(record,previousOrder,legacyEntries){
+   current(s);const mode=record.selo?'selo':'manual', q=Number(record.pecas), defects=Number(record.defeitos)||0;
+   if(!Number.isSafeInteger(q)||q<0||!Number.isSafeInteger(defects)||defects<0||q+defects<=0)throw Error('Informe quantidades inteiras não negativas.')
+   const opRef=documentRef('op',record.op),apRef=documentRef('apont',record.id);
+   return runTransaction(db,async tx=>{
+    current(s);const [opDoc,apDoc]=await Promise.all([tx.get(opRef),tx.get(apRef)]);
+    if(apDoc.exists())throw Error('Este lançamento já foi registrado.');
+    if(!opDoc.exists()||opDoc.data().upd!==previousOrder?.upd)throw Error('OP atualizada por outro usuário. Aguarde a sincronização e tente novamente.');
+    const op=JSON.parse(opDoc.data().payload);
+    if(op.status==='Concluída')throw Error('OP já concluída.');
+    const legacyModes=new Set(legacyEntries.map(a=>a.selo?'selo':'manual'));
+    if(legacyModes.size>1||legacyModes.size&& !legacyModes.has(mode)||op.apontMode&&op.apontMode!==mode)throw Error('Não misture selos e apontamentos manuais nesta OP.');
+    const previous=Math.max(Number(op.apontManual)||0,legacyEntries.filter(a=>!a.selo).reduce((n,a)=>n+(Number(a.pecas)||0),0));
+    if(mode==='manual'&&previous+q>Number(op.qtd))throw Error('Quantidade acima do saldo da OP.');
+    const updated={...op,apontMode:mode,apontManual:mode==='manual'?previous+q:previous,upd:new Date(Math.max(Date.now(),(Date.parse(op.upd)||0)+1)).toISOString()};
+    tx.set(apRef,envelope(record));tx.set(opRef,envelope(updated));return updated;
+   });
+  },
   collection(c){current(s);if(!allowed.has(c))throw Error('Coleção inválida.')
    return {
     doc(id){const r=documentRef(c,id);return {

@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {timeStudy,makeOrderSnapshot,productForOrder,positiveQuantity,nextOrderNumber,effectiveCapacity,operationRemaining} from '../vitallice/industrial.mjs';
+test('zero tolerance does not discard mixed valid cycles',()=>assert.equal(timeStudy([10,12],0,0).standard,11/60));
+test('boundaries inclusive and allowance independent',()=>{const r=timeStudy([40,60],.2,.1);assert.equal(r.accepted.length,2);assert.ok(Math.abs(r.standard-50/60*1.1)<1e-10)});
+test('Portuguese decimal notation and invalid observations',()=>assert.deepEqual(timeStudy('10,5 11; -4 lixo Infinity',0,.2).samples,[10.5,11]));
+test('never invent a time without a sample',()=>assert.equal(timeStudy([1,100],.01,.2).standard,0));
+test('new order snapshot does not change with live product',()=>{const p={id:'p1',versao:'01',ops:[{seq:1,tp:5}]};const o={fichaSnapshot:makeOrderSnapshot(p)};p.ops[0].tp=7;assert.equal(productForOrder(o,p).ops[0].tp,5);assert.equal(productForOrder({},p).ops[0].tp,7)});
+test('order quantity and sequence validation',()=>{assert.equal(positiveQuantity('50'),true);for(const q of [0,-1,2.5,'',NaN,Infinity])assert.equal(positiveQuantity(q),false);assert.equal(nextOrderNumber(9,12),13);assert.throws(()=>nextOrderNumber(999999,0))});
+test('zero capacity remains zero, configured efficiency applied',()=>{assert.equal(effectiveCapacity(0,510,.8),0);assert.equal(effectiveCapacity(1,510,.8),408);assert.equal(effectiveCapacity(1,510,1.2),0)});
+test('work remaining is per operation, excludes voided entries',()=>{const o={id:'o',qtd:50};const a=[{op:'o',seq:1,selo:'a',pecas:20},{op:'o',seq:2,selo:'b',pecas:5},{op:'o',seq:1,selo:'c',pecas:10,estornado:true}];assert.equal(operationRemaining(o,{seq:1},a),30);assert.equal(operationRemaining(o,{seq:2},a),45)});
