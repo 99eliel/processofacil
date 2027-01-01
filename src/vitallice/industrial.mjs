@@ -110,3 +110,65 @@ export function parseTimingMatrix(rows){
  }
  return {prod:[...products.values()],colab:[...colab],equip:[...equip],fase:[...fase],skipped};
 }
+
+// Reservations are quantities in the material's registered unit, independent of cost.
+const EPS=1e-7;
+const finiteNonnegative=(x,label)=>{const n=Number(x);if(!Number.isFinite(n)||n<0)throw Error(label+' inválido.');return n};
+export const reservationOf=(o,mat)=>Number((o?.reservations||[]).find(r=>r.mat===mat)?.qtd)||0;
+export function reservationTargets(o,moves){
+ if(!o?.fichaSnapshot)throw Error('OP antiga sem ficha preservada: não é possível reservar automaticamente.');
+ return plannedMaterials([o],[],moves).map(r=>({mat:r.mat,qtd:r.remaining}));
+}
+export function reserveMaterial(material,physical,observedReserved,own,target){
+ physical=finiteNonnegative(physical,'Saldo observado');observedReserved=finiteNonnegative(observedReserved,'Reserva observada');
+ const stock=finiteNonnegative(material.stockLedger??physical,'Saldo'),reserved=finiteNonnegative(material.reservedLedger??0,'Reserva total');
+ if(Math.abs(stock-physical)>EPS||Math.abs(reserved-observedReserved)>EPS||own>reserved+EPS)throw Error('Divergência no estoque/reservas. Sincronize ou concilie o histórico.');
+ own=finiteNonnegative(own,'Reserva da OP');target=finiteNonnegative(target,'Reserva solicitada');
+ const next=reserved-own+target;if(next>stock+EPS)throw Error('Saldo livre insuficiente para '+(material.cod||material.desc||material.id)+'.');
+ return {...material,stockLedger:stock,reservedLedger:Math.max(0,next)};
+}
+export function stockMovement(material,physical,observedReserved,own,kind,q){
+ const m=reserveMaterial(material,physical,observedReserved,own,own);
+ q=finiteNonnegative(q,'Quantidade');if(q<=0||!['E','S'].includes(kind))throw Error('Movimentação inválida.');
+ const used=kind==='S'?Math.min(own,q):0;
+ const stock=m.stockLedger+(kind==='E'?q:-q),reserved=m.reservedLedger-used;
+ if(stock< -EPS||stock<reserved-EPS)throw Error('Saldo livre insuficiente; parte do estoque está reservada para outras OPs.');
+ return {material:{...m,stockLedger:Math.max(0,stock),reservedLedger:Math.max(0,reserved)},own:Math.max(0,own-used)};
+}
+export function orderCosts(order,moves,entries){
+ const m=moves.filter(x=>x.op===order.id&&!x.estornado);
+ const a=entries.filter(x=>x.op===order.id&&!x.estornado);
+ const priced=x=>x.custoUnit!==null&&x.custoUnit!==undefined&&Number.isFinite(Number(x.custoUnit))&&Number(x.custoUnit)>=0;
+ const material=m.reduce((n,x)=>n+(priced(x)?Number(x.qtd)*Number(x.custoUnit)*(x.tipo==='S'?1:-1):0),0);
+ const missingMaterials=m.filter(x=>!priced(x)).length;
+ const manual=a.filter(x=>!x.selo);
+ const realMinutes=manual.reduce((n,x)=>n+Math.max(0,Number(x.minutos)||0),0)+(order.laborActual||[]).reduce((n,x)=>n+(Number(x.minutes)||0),0);
+ const hasRate=x=>x.custoMinuto!=null&&Number.isFinite(Number(x.custoMinuto))&&Number(x.custoMinuto)>=0;
+ const labor=manual.reduce((n,x)=>n+(hasRate(x)?Number(x.minutos||0)*Number(x.custoMinuto):0),0)+(order.laborActual||[]).reduce((n,x)=>n+Number(x.minutes)*Number(x.rate),0);
+ const missingLabor=manual.filter(x=>!hasRate(x)).length;
+ const earnedMinutes=a.filter(x=>x.selo).reduce((n,x)=>n+Number(x.pecas||0)*Number(x.tpOp||0),0);
+ return {material,missingMaterials,labor,missingLabor,realMinutes,earnedMinutes,sealRequiresActual:a.some(x=>x.selo)&&!(order.laborActual||[]).reduce((n,x)=>n+Number(x.minutes||0),0),total:material+labor,planned:order.costPlan??null};
+}
+// Greedy finite-capacity suggestion, not a time-sequenced machine schedule.
+export function qualifiedPlan(orders,products,entries,workers,minutes,efficiency,days,keyFor){
+ const norm=s=>String(s||'').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
+ const pool=workers.filter(w=>w.ativo!==false).map(w=>({id:w.id,name:String(w.nome||w.id),worker:w,capacity:effectiveCapacity(1,w.minDia==null||w.minDia===''?minutes:Number(w.minDia),efficiency)*days,assigned:0}));
+ const rows=[];
+ const tasks=orders.filter(isOpenOrder).sort((a,b)=>String(a.entrega||'9999').localeCompare(String(b.entrega||'9999'))||Number(a.num)-Number(b.num));
+ for(const o of tasks){
+  const p=productForOrder(o,products.find(p=>p.id===o.prod));
+  for(const op of p?.ops||[]){
+   let remaining=operationRemaining(o,op,entries);if(!remaining)continue;
+   const tp=Number(op.tp),key=keyFor(op.op),candidates=pool.filter(w=>w.capacity>0&&(!o.celula||w.worker.celula===o.celula)&&Number(w.worker.skills?.[key])>=3&&(op.maq&&(['MANUAL','MESA'].includes(norm(op.maq))||(w.worker.maquinas||[]).some(m=>norm(m)===norm(op.maq)))));
+   const allocations=[];
+   if(tp>0&&Number.isFinite(tp))while(remaining>0){
+    const avail=candidates.filter(w=>w.capacity-w.assigned+EPS>=tp).sort((a,b)=>a.assigned/a.capacity-b.assigned/b.capacity||a.name.localeCompare(b.name));
+    if(!avail.length)break;
+    const w=avail[0],q=Math.min(remaining,Math.floor((w.capacity-w.assigned+EPS)/tp));if(q<=0)break;
+    w.assigned+=q*tp;remaining-=q;allocations.push({id:w.id,name:w.name,q,minutes:q*tp});
+   }
+   rows.push({order:o.id,num:o.num,product:p?.ref||'',seq:op.seq,operation:op.op,maq:op.maq,q:operationRemaining(o,op,entries),allocations,remaining,reason:remaining?!(tp>0)?'Sem tempo padrão':!op.maq?'Máquina não informada':!candidates.length?'Sem profissional disponível e qualificado':'Capacidade insuficiente':''});
+  }
+ }
+ return {workers:pool.map(({worker,...p})=>p),rows};
+}

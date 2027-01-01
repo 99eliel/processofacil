@@ -2,7 +2,7 @@ import {auth,db,storage} from '../firebase/config'
 import {collection,doc,getDocFromServer,onSnapshot,runTransaction,serverTimestamp} from 'firebase/firestore'
 import {onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'firebase/auth'
 import {ref,uploadBytes,getDownloadURL} from 'firebase/storage'
-import {makeOrderSnapshot,nextOrderNumber,positiveQuantity,validateRevision,isOpenOrder} from './industrial.mjs'
+import {makeOrderSnapshot,nextOrderNumber,positiveQuantity,validateRevision,isOpenOrder,reservationOf,reservationTargets,reserveMaterial,stockMovement} from './industrial.mjs'
 import {validCompanyCode} from '../domain/accessProfiles'
 
 const gate=document.getElementById('v2-access'),form=document.getElementById('v2-login'),status=document.getElementById('v2-access-status'),app=document.getElementById('v2-app')
@@ -71,7 +71,12 @@ function adapter(s){
     const rd=await tx.get(documentRef('cfg',p.approvedRevisionId));if(!rd.exists())throw Error('Revisão aprovada não encontrada.');
     const rev=JSON.parse(rd.data().payload);if(rev.productId!==p.id)throw Error('Revisão incompatível.');
     validateRevision(rev.snapshot);
-    const stamp=new Date().toISOString(),updated={...o,status:'Estoque de M.P.',fichaSnapshot:rev.snapshot,revisionId:rev.id,fichaCongeladaEm:stamp,upd:stamp,hist:[...(o.hist||[]),{f:'Estoque de M.P.',em:stamp,por:s.uid}]};
+    const ids=[...new Set((rev.snapshot.mats||[]).map(m=>m.mat))];if(ids.length>100)throw Error('Ficha com mais de 100 materiais; subdivida a OP.');
+    const [settings,...materials]=await Promise.all([tx.get(documentRef('cfg','geral')),...ids.map(id=>tx.get(documentRef('mat',id)))]);
+    const costRows=(rev.snapshot.mats||[]).map(m=>{const md=materials[ids.indexOf(m.mat)],v=md?.exists()?JSON.parse(md.data().payload).custo:null;return {mat:m.mat,qtd:Number(m.cons)*Number(o.qtd),unit:v!=null&&Number.isFinite(Number(v))&&Number(v)>=0?Number(v):null}});
+    const rate=settings.exists()?(JSON.parse(settings.data().payload).custoMin??.35):.35;
+    const costPlan={materials:costRows,minutes:rev.snapshot.ops.reduce((n,x)=>n+Number(x.tp),0)*Number(o.qtd),rate:rate!=null&&Number.isFinite(Number(rate))&&Number(rate)>=0?Number(rate):null};
+    const stamp=new Date().toISOString(),updated={...o,costPlan,status:'Estoque de M.P.',fichaSnapshot:rev.snapshot,revisionId:rev.id,fichaCongeladaEm:stamp,upd:stamp,hist:[...(o.hist||[]),{f:'Estoque de M.P.',em:stamp,por:s.uid}]};
     tx.set(r,envelope(updated));audit(tx,'liberar OP','op',o.id,stamp);return updated;
    });
   },
@@ -86,23 +91,75 @@ function adapter(s){
     tx.set(r,envelope(updated));audit(tx,'confirmar peças acabadas','op',o.id,stamp);return updated;
    });
   },
-  async registerMovement(record,material,balance,newCost){
-   current(s);const mr=documentRef('mat',record.mat),rr=documentRef('mov',record.id),or=record.op?documentRef('op',record.op):null;
+  async setReservations(order,mode,observations,moves,reason=''){
+   const or=documentRef('op',order.id);
    return runTransaction(db,async tx=>{
-    current(s);const [md,rd,od]=await Promise.all([tx.get(mr),tx.get(rr),or?tx.get(or):Promise.resolve(null)]);
+    current(s);const od=await tx.get(or);if(!od.exists()||od.data().upd!==order.upd)throw Error('OP alterada. Sincronize os dados.');
+    const o=JSON.parse(od.data().payload);if(mode==='reserve'&&!isOpenOrder(o))throw Error('OP não está aberta.');
+    if(!['reserve','release'].includes(mode))throw Error('Ação inválida.');
+    const targets=mode==='reserve'?reservationTargets(o,moves):[],ids=[...new Set([...targets.map(x=>x.mat),...(o.reservations||[]).map(x=>x.mat)])];
+    if(ids.length>100)throw Error('Limite de 100 materiais por reserva.');
+    const docs=await Promise.all(ids.map(id=>tx.get(documentRef('mat',id))));
+    const stamp=new Date(Math.max(Date.now(),(Date.parse(o.upd)||0)+1)).toISOString();
+    const materials=docs.map((d,i)=>{const id=ids[i],obs=observations.find(x=>x.id===id);if(!d.exists()||!obs||d.data().upd!==obs.upd)throw Error('Material alterado ou não encontrado. Sincronize.');
+      return {...reserveMaterial(JSON.parse(d.data().payload),obs.physical,obs.reserved,reservationOf(o,id),targets.find(x=>x.mat===id)?.qtd||0),upd:stamp}});
+    const updated={...o,reservations:targets.filter(x=>x.qtd>1e-7),reservationUpdatedAt:stamp,upd:stamp};
+    for(const m of materials)tx.set(documentRef('mat',m.id),envelope(m));
+    tx.set(or,envelope(updated));audit(tx,mode==='reserve'?'reservar material':'liberar reserva','op',o.id,stamp);
+    return {order:updated,materials};
+   });
+  },
+  async registerMovement(record,material,balance,newCost,observedReserved,observedOrder=null,original=null){
+   current(s);const mr=documentRef('mat',record.mat),rr=documentRef('mov',record.id),or=record.op?documentRef('op',record.op):null,orig=original?documentRef('mov',original.id):null;
+   return runTransaction(db,async tx=>{
+    current(s);const [md,rd,od,src]=await Promise.all([tx.get(mr),tx.get(rr),or?tx.get(or):Promise.resolve(null),orig?tx.get(orig):Promise.resolve(null)]);
     if(!md.exists()||md.data().upd!==material?.upd||rd.exists())throw Error('Material atualizado. Sincronize o estoque.');
     const mat=JSON.parse(md.data().payload),o=od?.exists()?JSON.parse(od.data().payload):null;
-    if(or&&!isOpenOrder(o))throw Error('OP não está liberada e aberta.');
-    const q=Number(record.qtd);if(!Number.isFinite(q)||q<=0||!['E','S'].includes(record.tipo))throw Error('Movimentação inválida.');
-    const old=Number(mat.stockLedger??balance);if(!Number.isFinite(old)||Math.abs(old-balance)>1e-6)throw Error('Saldo divergente: aguarde a sincronização ou concilie o histórico.');
-    const next=old+(record.tipo==='E'?q:-q);if(next< -1e-8)throw Error('Saldo insuficiente.');
-    const stamp=new Date().toISOString(),updated={...mat,stockLedger:Math.max(0,next),upd:stamp};
-    if(record.tipo==='E'&&Number(newCost)>0)updated.custo=Number(newCost);
-    const move={...record,custoUnit:Number(updated.custo)||0,upd:stamp};
+    if(or&&(!isOpenOrder(o)||o.upd!==observedOrder?.upd))throw Error('OP não está aberta ou foi alterada. Sincronize.');
+    const q=Number(record.qtd),own=reservationOf(o,mat.id);
+    let returnSource=null;
+    if(orig){
+     if(!src.exists()||src.data().upd!==original.upd)throw Error('Saída original alterada.');
+     const x=JSON.parse(src.data().payload);
+     if(x.tipo!=='S'||x.mat!==mat.id||x.op!==record.op||record.tipo!=='E'||q>Number(x.qtd)-Number(x.returnedQty||0)+1e-7||!Number.isFinite(Number(x.custoUnit))||x.custoUnit==null)throw Error('Devolução incompatível com a saída original.');
+     returnSource=x;
+    }else if(or&&record.tipo==='E')throw Error('Vincule a devolução à saída original.');
+    const result=stockMovement(mat,balance,observedReserved,own,record.tipo,q);
+    const stamp=new Date(Math.max(Date.now(),(Date.parse(mat.upd)||0)+1,(Date.parse(o?.upd)||0)+1)).toISOString(),updated={...result.material,upd:stamp};
+    if(record.tipo==='E'&&!returnSource&&Number(newCost)<0)throw Error('Custo unitário não pode ser negativo.');
+    if(record.tipo==='E'&&!returnSource&&Number(newCost)>0)updated.custo=Number(newCost);
+    const unit=returnSource?Number(returnSource.custoUnit):updated.custo==null?null:Number(updated.custo);
+    const move={...record,custoUnit:Number.isFinite(unit)&&unit>=0?unit:null,upd:stamp};
+    if(returnSource)tx.set(orig,envelope({...returnSource,returnedQty:Number(returnSource.returnedQty||0)+q,upd:stamp}));
     tx.set(mr,envelope(updated));tx.set(rr,envelope(move));audit(tx,'movimentar estoque','mov',move.id,stamp);
-    const order=o?{...o,upd:stamp}:null;if(order)tx.set(or,envelope(order));
-    return {material:updated,movement:move,order};
+    const order=o?{...o,reservations:[...(o.reservations||[]).filter(x=>x.mat!==mat.id),...(result.own>1e-7?[{mat:mat.id,qtd:result.own}]:[])],upd:stamp}:null;
+    if(order)tx.set(or,envelope(order));
+    return {material:updated,movement:move,order,original:returnSource?{...returnSource,returnedQty:Number(returnSource.returnedQty||0)+q,upd:stamp}:null};
    });
+  },
+  async logActualLabor(order,minutes,reason,reverseIndex=null){
+    const or=documentRef('op',order.id);
+    return runTransaction(db,async tx=>{
+      current(s);const [od,settings]=await Promise.all([tx.get(or),tx.get(documentRef('cfg','geral'))]);
+      if(!od.exists()||od.data().upd!==order.upd)throw Error('OP alterada.');
+      const o=JSON.parse(od.data().payload);
+      if(!isOpenOrder(o)||o.apontMode!=='selo'||!String(reason).trim())throw Error('Informe observação para OP aberta com selos.');
+      let delta=minutes,original=null;
+      if(reverseIndex!=null){original=(o.laborActual||[])[reverseIndex];if(!original||original.minutes<=0||(o.laborActual||[]).some(x=>x.reverseIndex===reverseIndex))throw Error('Lançamento já corrigido ou inválido.');delta=-original.minutes;}
+      else if(!Number.isFinite(minutes)||minutes<=0)throw Error('Informe minutos reais positivos.');
+      const rate=original?original.rate:Number(settings.exists()?(JSON.parse(settings.data().payload).custoMin??.35):.35);if(!Number.isFinite(rate)||rate<0)throw Error('Configure o custo do minuto.');
+      const stamp=new Date(Math.max(Date.now(),(Date.parse(o.upd)||0)+1)).toISOString();
+      const next={...o,laborActual:[...(o.laborActual||[]),{minutes:delta,rate,reason,by:s.uid,at:stamp,...(reverseIndex!=null?{reverseIndex}:{})}],upd:stamp};tx.set(or,envelope(next));audit(tx,reverseIndex!=null?'estornar mão de obra real':'registrar mão de obra real','op',o.id,stamp);return next;
+    });
+  },
+  async correctFinished(order,q,reason){
+    const or=documentRef('op',order.id);
+    return runTransaction(db,async tx=>{
+      current(s);const od=await tx.get(or);if(!od.exists()||od.data().upd!==order.upd)throw Error('OP alterada.');
+      const o=JSON.parse(od.data().payload);if(!isOpenOrder(o)||!positiveQuantity(q)||q>Number(o.finalPieces||0)||!String(reason).trim())throw Error('Quantidade ou motivo inválido; reabra a OP se concluída.');
+      const stamp=new Date(Math.max(Date.now(),(Date.parse(o.upd)||0)+1)).toISOString();
+      const next={...o,finalPieces:Number(o.finalPieces)-q,finalHistory:[...(o.finalHistory||[]),{q:-q,reason,at:stamp,by:s.uid}],upd:stamp};tx.set(or,envelope(next));audit(tx,'corrigir acabamento','op',o.id,stamp);return next;
+    });
   },
   async reverseProduction(record,order,reason){
    const ar=documentRef('apont',record.id),or=order?documentRef('op',order.id):null;
@@ -121,10 +178,10 @@ function adapter(s){
   },
   async registerProduction(record,previousOrder,legacyEntries){
    current(s);const mode=record.selo?'selo':'manual', q=Number(record.pecas), defects=Number(record.defeitos)||0;
-   if(!Number.isSafeInteger(q)||q<0||!Number.isSafeInteger(defects)||defects<0||q+defects<=0)throw Error('Informe quantidades inteiras não negativas.')
+   if(!Number.isSafeInteger(q)||q<0||!Number.isSafeInteger(defects)||defects<0||q+defects<=0)throw Error('Informe quantidades inteiras não negativas.');if(mode==='manual'&&(!Number.isFinite(Number(record.minutos))||Number(record.minutos)<=0))throw Error('Informe minutos reais positivos para o apontamento manual.')
    const opRef=documentRef('op',record.op),apRef=documentRef('apont',record.id);
    return runTransaction(db,async tx=>{
-    current(s);const [opDoc,apDoc]=await Promise.all([tx.get(opRef),tx.get(apRef)]);
+    current(s);const [opDoc,apDoc,settings]=await Promise.all([tx.get(opRef),tx.get(apRef),tx.get(documentRef('cfg','geral'))]);
     if(apDoc.exists()){const prior=JSON.parse(apDoc.data().payload);if(!record.selo||!prior.estornado)throw Error('Este lançamento já foi registrado.');record={...record,estornos:[...(prior.estornos||[]),{...prior,estornos:undefined}]};}
     if(!opDoc.exists()||opDoc.data().upd!==previousOrder?.upd)throw Error('OP atualizada por outro usuário. Aguarde a sincronização e tente novamente.');
     const op=JSON.parse(opDoc.data().payload);
@@ -134,7 +191,8 @@ function adapter(s){
     const previous=Math.max(Number(op.apontManual)||0,legacyEntries.filter(a=>!a.selo).reduce((n,a)=>n+(Number(a.pecas)||0),0));
     if(mode==='manual'&&previous+q>Number(op.qtd))throw Error('Quantidade acima do saldo da OP.');
     const updated={...op,apontMode:mode,apontManual:mode==='manual'?previous+q:previous,upd:new Date(Math.max(Date.now(),(Date.parse(op.upd)||0)+1)).toISOString()};
-    tx.set(apRef,envelope(record));tx.set(opRef,envelope(updated));audit(tx,'apontar','apont',record.id);return updated;
+    if(mode==='manual'){const rate=Number(settings.exists()?(JSON.parse(settings.data().payload).custoMin??.35):.35);if(!Number.isFinite(rate)||rate<0)throw Error('Configure o custo do minuto.');record={...record,custoMinuto:rate}}
+    tx.set(apRef,envelope(record));tx.set(opRef,envelope(updated));audit(tx,'apontar','apont',record.id);return {order:updated,record};
    });
   },
   collection(c){current(s);if(!allowed.has(c))throw Error('Coleção inválida.')
@@ -146,6 +204,8 @@ function adapter(s){
       if(new TextEncoder().encode(payload).length>600000)throw Error('Registro acima de 600 KB.')
       await runTransaction(db,async tx=>{
        current(s);const before=await tx.get(r);const old=before.data()
+       if(c==='op'&&before.exists()){const prior=JSON.parse(old.payload);if(['Cancelada','Concluída'].includes(obj.status)&&(prior.reservations||[]).some(x=>Number(x.qtd)>1e-7))throw Error('Libere as reservas de estoque antes de encerrar a OP.');if(JSON.stringify(prior.reservations||[])!==JSON.stringify(obj.reservations||[]))throw Error('Use a função de reserva para alterar o estoque.')}
+       if(c==='mat'&&before.exists()){const prior=JSON.parse(old.payload);if(Number(obj.reservedLedger||0)!==Number(prior.reservedLedger||0)||obj.stockLedger!==prior.stockLedger)throw Error('Use movimentações de estoque para corrigir o saldo.')}
        if(before.exists()&&['revision','audit'].includes(JSON.parse(old.payload).kind))throw Error('Registro histórico protegido.');
        if(before.exists()&&(old.upd!==expected||expected===null)||!before.exists()&&expected!==null)throw Error('Registro alterado por outro usuário. Atualize a tela e tente novamente.')
        tx.set(r,{id,upd:obj.upd,payload,updatedBy:s.uid,updatedAt:serverTimestamp()});if(obj.kind!=='audit')audit(tx,before.exists()?'editar':'criar',c,id,obj.upd)
