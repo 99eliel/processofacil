@@ -2,7 +2,7 @@ import {auth,db,storage} from '../firebase/config'
 import {collection,doc,getDocFromServer,onSnapshot,runTransaction,serverTimestamp} from 'firebase/firestore'
 import {onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'firebase/auth'
 import {ref,uploadBytes,getDownloadURL} from 'firebase/storage'
-import {makeOrderSnapshot,nextOrderNumber,positiveQuantity} from './industrial.mjs'
+import {makeOrderSnapshot,nextOrderNumber,positiveQuantity,validateRevision,isOpenOrder} from './industrial.mjs'
 import {validCompanyCode} from '../domain/accessProfiles'
 
 const gate=document.getElementById('v2-access'),form=document.getElementById('v2-login'),status=document.getElementById('v2-access-status'),app=document.getElementById('v2-app')
@@ -19,6 +19,10 @@ function validId(v){return typeof v==='string'&&v.length>0&&v.length<=150&&!/[\/
 function adapter(s){
  const documentRef=(c,id)=>{current(s);if(!allowed.has(c)||!validId(id))throw Error('Registro inválido.');return doc(db,'vitalliceV2',s.company,c,id)}
  const envelope=(obj)=>{const payload=JSON.stringify(obj);if(new TextEncoder().encode(payload).length>600000)throw Error('Registro acima de 600 KB.');return {id:obj.id,upd:obj.upd,payload,updatedBy:s.uid,updatedAt:serverTimestamp()}}
+ const audit=(tx,action,c,id,stamp=new Date().toISOString())=>{
+  const a={id:'audit-'+crypto.randomUUID(),kind:'audit',action,collection:c,target:id,by:s.uid,upd:stamp};
+  tx.set(documentRef('cfg',a.id),envelope(a));
+ };
  return {
   // A single transaction allocates every number and creates the order(s) with the
   // current server-side product snapshot. No partial order generation.
@@ -37,13 +41,82 @@ function adapter(s){
     const records=drafts.map((x,i)=>{
      if(!products[i].exists())throw Error('Ficha técnica não encontrada.');
      n=nextOrderNumber(n,0);
-     return {...x,id:ids[i],qtd:Number(x.qtd),num:n,upd:stamp,fichaSnapshot:makeOrderSnapshot(JSON.parse(products[i].data().payload)),fichaCongeladaEm:stamp};
+     return {...x,id:ids[i],qtd:Number(x.qtd),num:n,upd:stamp,status:"Rascunho",hist:[{f:"Rascunho",em:stamp,por:s.uid}],fichaSnapshot:makeOrderSnapshot(JSON.parse(products[i].data().payload)),fichaCongeladaEm:null};
     });
     const counter={id:'sequencia-op',ultimo:n,upd:stamp};
-    tx.set(seqRef,envelope(counter));records.forEach(o=>tx.set(documentRef('op',o.id),envelope(o)));
+    tx.set(seqRef,envelope(counter));records.forEach(o=>{tx.set(documentRef('op',o.id),envelope(o));audit(tx,'criar rascunho','op',o.id,stamp)});
     let updatedPedido=null;
     if(pedido){updatedPedido={...pedido,status:'Em produção',opsGeradas:records.map(o=>o.id),upd:stamp};tx.set(pedRef,envelope(updatedPedido))}
     return {records,pedido:updatedPedido,counter};
+   });
+  },
+  async approveProduct(product){
+   const r=documentRef('prod',product.id), revId='revision-'+crypto.randomUUID(), revRef=documentRef('cfg',revId);
+   return runTransaction(db,async tx=>{
+    current(s);const d=await tx.get(r);if(!d.exists()||d.data().upd!==product.upd)throw Error('Ficha alterada. Atualize antes de aprovar.');
+    const p=JSON.parse(d.data().payload);validateRevision(p);p.ops=p.ops.map(o=>({...o,operationId:o.operationId||crypto.randomUUID()}));
+    const stamp=new Date().toISOString(),n=(Number(p.revisionNumber)||0)+1;
+    const updated={...p,approvedRevisionId:revId,revisionNumber:n,approvedAt:stamp,approvedBy:s.uid,upd:stamp};
+    const revision={id:revId,kind:'revision',productId:p.id,number:n,approvedBy:s.uid,approvedAt:stamp,upd:stamp,snapshot:makeOrderSnapshot({...p,versao:String(n)})};
+    tx.set(revRef,envelope(revision));tx.set(r,envelope(updated));audit(tx,'aprovar revisão','prod',p.id,stamp);return {product:updated,revision};
+   });
+  },
+  async releaseOrder(order){
+   const r=documentRef('op',order.id);
+   return runTransaction(db,async tx=>{
+    current(s);const d=await tx.get(r);if(!d.exists()||d.data().upd!==order.upd)throw Error('OP alterada. Atualize a tela.');
+    const o=JSON.parse(d.data().payload);if(o.status!=='Rascunho')throw Error('Somente rascunhos podem ser liberados.');
+    const pd=await tx.get(documentRef('prod',o.prod));if(!pd.exists())throw Error('Ficha não encontrada.');
+    const p=JSON.parse(pd.data().payload);if(!p.approvedRevisionId)throw Error('Aprove uma revisão da ficha antes de liberar a OP.');
+    const rd=await tx.get(documentRef('cfg',p.approvedRevisionId));if(!rd.exists())throw Error('Revisão aprovada não encontrada.');
+    const rev=JSON.parse(rd.data().payload);if(rev.productId!==p.id)throw Error('Revisão incompatível.');
+    validateRevision(rev.snapshot);
+    const stamp=new Date().toISOString(),updated={...o,status:'Estoque de M.P.',fichaSnapshot:rev.snapshot,revisionId:rev.id,fichaCongeladaEm:stamp,upd:stamp,hist:[...(o.hist||[]),{f:'Estoque de M.P.',em:stamp,por:s.uid}]};
+    tx.set(r,envelope(updated));audit(tx,'liberar OP','op',o.id,stamp);return updated;
+   });
+  },
+  async confirmFinished(order,q,observed,reason){
+   const r=documentRef('op',order.id);
+   return runTransaction(db,async tx=>{
+    current(s);const d=await tx.get(r);if(!d.exists()||d.data().upd!==order.upd)throw Error('OP atualizada.');
+    const o=JSON.parse(d.data().payload);if(!isOpenOrder(o)||!o.selosCostura||o.apontMode!=='selo')throw Error('Confirmação exclusiva para OP aberta com selos de costura.');
+    const previous=Math.max(Number(o.finalPieces)||0,Number(observed)||0);
+    if(!positiveQuantity(q)||previous+q>Number(o.qtd))throw Error('Quantidade acima do saldo final.');
+    const stamp=new Date().toISOString(),updated={...o,finalPieces:previous+q,upd:stamp,finalHistory:[...(o.finalHistory||[]),{q,reason,at:stamp,by:s.uid}]};
+    tx.set(r,envelope(updated));audit(tx,'confirmar peças acabadas','op',o.id,stamp);return updated;
+   });
+  },
+  async registerMovement(record,material,balance,newCost){
+   current(s);const mr=documentRef('mat',record.mat),rr=documentRef('mov',record.id),or=record.op?documentRef('op',record.op):null;
+   return runTransaction(db,async tx=>{
+    current(s);const [md,rd,od]=await Promise.all([tx.get(mr),tx.get(rr),or?tx.get(or):Promise.resolve(null)]);
+    if(!md.exists()||md.data().upd!==material?.upd||rd.exists())throw Error('Material atualizado. Sincronize o estoque.');
+    const mat=JSON.parse(md.data().payload),o=od?.exists()?JSON.parse(od.data().payload):null;
+    if(or&&!isOpenOrder(o))throw Error('OP não está liberada e aberta.');
+    const q=Number(record.qtd);if(!Number.isFinite(q)||q<=0||!['E','S'].includes(record.tipo))throw Error('Movimentação inválida.');
+    const old=Number(mat.stockLedger??balance);if(!Number.isFinite(old)||Math.abs(old-balance)>1e-6)throw Error('Saldo divergente: aguarde a sincronização ou concilie o histórico.');
+    const next=old+(record.tipo==='E'?q:-q);if(next< -1e-8)throw Error('Saldo insuficiente.');
+    const stamp=new Date().toISOString(),updated={...mat,stockLedger:Math.max(0,next),upd:stamp};
+    if(record.tipo==='E'&&Number(newCost)>0)updated.custo=Number(newCost);
+    const move={...record,custoUnit:Number(updated.custo)||0,upd:stamp};
+    tx.set(mr,envelope(updated));tx.set(rr,envelope(move));audit(tx,'movimentar estoque','mov',move.id,stamp);
+    const order=o?{...o,upd:stamp}:null;if(order)tx.set(or,envelope(order));
+    return {material:updated,movement:move,order};
+   });
+  },
+  async reverseProduction(record,order,reason){
+   const ar=documentRef('apont',record.id),or=order?documentRef('op',order.id):null;
+   return runTransaction(db,async tx=>{
+    current(s);const ad=await tx.get(ar),od=or?await tx.get(or):null;
+    if(!ad.exists()||ad.data().upd!==record.upd)throw Error('Apontamento alterado.');
+    const a=JSON.parse(ad.data().payload);if(a.estornado)throw Error('Apontamento já estornado.');
+    if(or&&(!od.exists()||od.data().upd!==order.upd))throw Error('OP alterada.');
+    const o=od?JSON.parse(od.data().payload):null;
+    if(o&&!isOpenOrder(o))throw Error('Reabra a OP antes de estornar.');
+    const stamp=new Date().toISOString(),updated={...a,estornado:true,motivoEstorno:reason,estornadoEm:stamp,estornadoPor:s.uid,upd:stamp};
+    tx.set(ar,envelope(updated));
+    const op=o?{...o,apontManual:a.selo?o.apontManual||0:Math.max(0,Number(o.apontManual||0)-Number(a.pecas||0)),upd:stamp}:null;
+    if(op)tx.set(or,envelope(op));audit(tx,'estornar','apont',a.id,stamp);return {record:updated,order:op};
    });
   },
   async registerProduction(record,previousOrder,legacyEntries){
@@ -52,16 +125,16 @@ function adapter(s){
    const opRef=documentRef('op',record.op),apRef=documentRef('apont',record.id);
    return runTransaction(db,async tx=>{
     current(s);const [opDoc,apDoc]=await Promise.all([tx.get(opRef),tx.get(apRef)]);
-    if(apDoc.exists())throw Error('Este lançamento já foi registrado.');
+    if(apDoc.exists()){const prior=JSON.parse(apDoc.data().payload);if(!record.selo||!prior.estornado)throw Error('Este lançamento já foi registrado.');record={...record,estornos:[...(prior.estornos||[]),{...prior,estornos:undefined}]};}
     if(!opDoc.exists()||opDoc.data().upd!==previousOrder?.upd)throw Error('OP atualizada por outro usuário. Aguarde a sincronização e tente novamente.');
     const op=JSON.parse(opDoc.data().payload);
-    if(op.status==='Concluída')throw Error('OP já concluída.');
+    if(!isOpenOrder(op))throw Error('OP precisa estar liberada e aberta.');
     const legacyModes=new Set(legacyEntries.map(a=>a.selo?'selo':'manual'));
     if(legacyModes.size>1||legacyModes.size&& !legacyModes.has(mode)||op.apontMode&&op.apontMode!==mode)throw Error('Não misture selos e apontamentos manuais nesta OP.');
     const previous=Math.max(Number(op.apontManual)||0,legacyEntries.filter(a=>!a.selo).reduce((n,a)=>n+(Number(a.pecas)||0),0));
     if(mode==='manual'&&previous+q>Number(op.qtd))throw Error('Quantidade acima do saldo da OP.');
     const updated={...op,apontMode:mode,apontManual:mode==='manual'?previous+q:previous,upd:new Date(Math.max(Date.now(),(Date.parse(op.upd)||0)+1)).toISOString()};
-    tx.set(apRef,envelope(record));tx.set(opRef,envelope(updated));return updated;
+    tx.set(apRef,envelope(record));tx.set(opRef,envelope(updated));audit(tx,'apontar','apont',record.id);return updated;
    });
   },
   collection(c){current(s);if(!allowed.has(c))throw Error('Coleção inválida.')
@@ -73,11 +146,12 @@ function adapter(s){
       if(new TextEncoder().encode(payload).length>600000)throw Error('Registro acima de 600 KB.')
       await runTransaction(db,async tx=>{
        current(s);const before=await tx.get(r);const old=before.data()
+       if(before.exists()&&['revision','audit'].includes(JSON.parse(old.payload).kind))throw Error('Registro histórico protegido.');
        if(before.exists()&&(old.upd!==expected||expected===null)||!before.exists()&&expected!==null)throw Error('Registro alterado por outro usuário. Atualize a tela e tente novamente.')
-       tx.set(r,{id,upd:obj.upd,payload,updatedBy:s.uid,updatedAt:serverTimestamp()})
+       tx.set(r,{id,upd:obj.upd,payload,updatedBy:s.uid,updatedAt:serverTimestamp()});if(obj.kind!=='audit')audit(tx,before.exists()?'editar':'criar',c,id,obj.upd)
       })
      },
-     async delete(expected){current(s);await runTransaction(db,async tx=>{const before=await tx.get(r);if(!before.exists())return;if(before.data().upd!==expected)throw Error('Registro foi alterado. Atualize a tela antes de excluir.');tx.delete(r)})}
+     async delete(expected){current(s);await runTransaction(db,async tx=>{const before=await tx.get(r);if(!before.exists())return;if(['revision','audit'].includes(JSON.parse(before.data().payload).kind))throw Error('Registro histórico protegido.');if(before.data().upd!==expected)throw Error('Registro foi alterado. Atualize a tela antes de excluir.');tx.delete(r);audit(tx,'excluir',c,id)})}
     }},
     onSnapshot(next,error){const stop=onSnapshot(collection(db,'vitalliceV2',s.company,c),{includeMetadataChanges:true},snap=>{
       if(session!==s||snap.metadata.fromCache)return
@@ -104,7 +178,12 @@ async function openCompany(user,company){
   // Verify server-side V2 rules before showing any of the company screens.
   await getDocFromServer(doc(db,'vitalliceV2',company,'cfg','geral'))
   const s={company,uid:user.uid};session=s
-  window.pfV2={company,db:adapter(s),block,downloads:{save:async arg=>{current(s);download(arg)}},assets:{upload:async blob=>{
+  window.pfV2={company,uid:user.uid,db:adapter(s),block,downloads:{save:async arg=>{current(s);download(arg)}},assets:{uploadModel:async file=>{
+   current(s);if(!(file instanceof Blob)||file.size>50*1024*1024||file.size<12)throw Error('Modelo inválido ou acima de 50 MB.');
+   const bytes=new Uint8Array(await file.slice(0,12).arrayBuffer());if(String.fromCharCode(...bytes.slice(0,4))!=='glTF')throw Error('Arquivo GLB inválido.');
+   const id=crypto.randomUUID(),path='vitalliceV2/'+company+'/models/'+id+'.glb',target=ref(storage,path);
+   await uploadBytes(target,file,{contentType:'model/gltf-binary'});return {id,path};
+  },modelUrl:async path=>{current(s);if(!path.startsWith('vitalliceV2/'+company+'/models/'))throw Error('Modelo fora desta empresa.');return getDownloadURL(ref(storage,path))},upload:async blob=>{
    current(s);if(!(blob instanceof Blob)||!['image/jpeg','image/png','image/webp'].includes(blob.type)||blob.size>5*1024*1024)throw Error('Foto inválida ou acima de 5 MB.')
    const id=crypto.randomUUID(),target=ref(storage,'vitalliceV2/'+company+'/images/'+id)
    await uploadBytes(target,blob,{contentType:blob.type});return {id,url:await getDownloadURL(target)}

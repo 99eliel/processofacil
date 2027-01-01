@@ -26,6 +26,17 @@ service firebase.storage {
         request.resource.contentType in ['image/jpeg','image/png','image/webp'];
       allow update, delete: if false;
     }
+    // V2: modelos 3D por empresa; somente administradores.
+    match /vitalliceV2/{companyId}/models/{modelId} {
+      function v2ModelAdmin() {
+        return member(companyId) &&
+          firestore.get(/databases/(default)/documents/empresas/$(companyId)/membros/$(request.auth.uid)).data.perfis.hasAny(['admin']);
+      }
+      allow read: if v2ModelAdmin();
+      allow create: if v2ModelAdmin() && request.resource.size <= 50 * 1024 * 1024 &&
+        request.resource.contentType == 'model/gltf-binary' && modelId.matches('^[a-zA-Z0-9-]+[.]glb$');
+      allow update, delete: if false;
+    }
     match /{allPaths=**} { allow read, write: if false; }
   }
 }

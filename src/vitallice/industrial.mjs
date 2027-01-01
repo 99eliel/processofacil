@@ -36,3 +36,77 @@ export function operationRemaining(order,operation,entries) {
   const done = entries.filter(a=>a.op===order.id&&!a.estornado&&(!a.selo||Number(a.seq)===Number(operation.seq))).reduce((s,a)=>s+Math.max(0,Number(a.pecas)||0),0);
   return Math.max(0,quantity-done);
 }
+
+// Revision content excludes mutable administrative/layout metadata.
+export function revisionContent(p) {
+  const copy=clone(p);
+  for(const k of ['upd','approvedRevisionId','approvedAt','approvedBy','revisionNumber','layout','layoutLivre','modelo3d'])delete copy[k];
+  return copy;
+}
+export function reviewFingerprint(p) {return JSON.stringify(revisionContent(p));}
+export function validateRevision(p) {
+  if(!p?.id||!String(p.ref||'').trim()||!p.ops?.length)throw Error('Ficha sem referência ou operações.');
+  const seq=p.ops.map(o=>Number(o.seq));
+  if(new Set(seq).size!==seq.length||seq.some(n=>!Number.isInteger(n)||n<1||n>9999)||p.ops.some(o=>!String(o.op||'').trim()||!Number.isFinite(Number(o.tp))||Number(o.tp)<=0))throw Error('Todas as operações precisam de sequência única e tempo padrão positivo.');
+  if((p.mats||[]).some(m=>!m.mat||!Number.isFinite(Number(m.cons))||Number(m.cons)<0))throw Error('Revise o consumo de materiais.');
+}
+export function elapsedMs(session,now=Date.now()) {
+  return Math.max(0,Number(session.elapsed)||0)+(session.startedAt?Math.max(0,now-Number(session.startedAt)):0);
+}
+export function cycleStudy(cycles,filter,allowance) {
+  return timeStudy(cycles.filter(c=>!c.excluded).map(c=>c.seconds),filter,allowance);
+}
+export const isOpenOrder=o=>!!o&&!['Rascunho','Cancelada','Concluída'].includes(o.status);
+export function machineLoad(orders,products,entries,equipment,minutes,efficiency,days=1) {
+  const norm=s=>String(s||'').trim().toUpperCase();
+  const map=new Map();
+  for(const o of orders.filter(isOpenOrder)){
+    const p=productForOrder(o,products.find(p=>p.id===o.prod));
+    for(const op of p?.ops||[]){
+      const key=norm(op.maq)||'SEM MÁQUINA DEFINIDA';
+      const g=map.get(key)||{name:key,minutes:0,missingTimes:0};
+      const q=operationRemaining(o,op,entries);
+      if(q&&!(Number(op.tp)>0))g.missingTimes++;
+      g.minutes+=q*Math.max(0,Number(op.tp)||0);
+      map.set(key,g);
+    }
+  }
+  return [...map.values()].map(g=>{
+    const count=equipment.filter(e=>norm(e.nome)===g.name&&e.ativo!==false).reduce((n,e)=>n+Math.max(0,Number(e.qtd)||0),0);
+    const capacity=effectiveCapacity(count,minutes,efficiency)*days;
+    return {...g,count,capacity,ratio:capacity?g.minutes/capacity:null};
+  }).sort((a,b)=>(b.ratio??Infinity)-(a.ratio??Infinity));
+}
+export function plannedMaterials(orders,products,moves){
+  const map=new Map();
+  for(const o of orders.filter(isOpenOrder)){
+    const p=productForOrder(o,products.find(p=>p.id===o.prod)), quantities=new Map();
+    for(const m of p?.mats||[])if(m.mat)quantities.set(m.mat,(quantities.get(m.mat)||0)+Math.max(0,Number(m.cons)||0)*Number(o.qtd));
+    for(const [mat,planned] of quantities){
+      const used=moves.filter(m=>m.op===o.id&&m.mat===mat&&!m.estornado).reduce((n,m)=>n+(m.tipo==='S'?1:-1)*(Number(m.qtd)||0),0);
+      const row=map.get(mat)||{mat,planned:0,used:0,remaining:0};
+      row.planned+=planned; row.used+=used; row.remaining+=Math.max(0,planned-used); map.set(mat,row);
+    }
+  }
+  return [...map.values()];
+}
+
+// Import only the known VITALLICE matrix schema, preserving cached Excel times.
+export function parseTimingMatrix(rows){
+ const norm=x=>String(x??'').trim().toUpperCase().replace(/\s+/g,' ');
+ const h=rows.findIndex(r=>norm(r[2])==='REF'&&norm(r[5])==='OPERAÇÃO'&&norm(r[39])==='TEMPO PADRÃO C/ TOLERÂNCIA');
+ if(h<0)throw Error('Formato não reconhecido. Use a matriz CRONOMETRAGENS da VITALLICE.');
+ const products=new Map(), colab=new Set(), equip=new Set(), fase=new Set();let skipped=0;
+ for(const r of rows.slice(h+1)){
+  const ref=norm(r[2]),op=norm(r[5]),tp=Number(r[39]),seq=Number(r[0]);
+  if(!ref||!op)continue;
+  if(!Number.isInteger(seq)||seq<1||!Number.isFinite(tp)||tp<=0){skipped++;continue}
+  const p=products.get(ref)||{ref,desc:norm(r[4])||ref,ops:[]};
+  if(p.ops.some(x=>x.seq===seq))throw Error('Sequência repetida em '+ref+'. Revise a planilha.');
+  const oper=norm(r[6]),maq=norm(r[7]),f=norm(r[8]);
+  if(oper)colab.add(oper);if(maq)equip.add(maq);if(f)fase.add(f);
+  p.ops.push({seq,op,oper,maq,fase:f,tp,obs:observations(r.slice(11,31)),origemTempo:'Planilha VITALLICE'});
+  products.set(ref,p);
+ }
+ return {prod:[...products.values()],colab:[...colab],equip:[...equip],fase:[...fase],skipped};
+}
